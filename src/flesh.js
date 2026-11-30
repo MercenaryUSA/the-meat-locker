@@ -16,11 +16,11 @@ export function fleshMaterial() {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, m.userData.u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest;`)
+attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; attribute float aOrg; varying float vOrg; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vData=aData; vPaint=aPaint; vInner=aInner; vRest=position;`);
+vData=aData; vPaint=aPaint; vInner=aInner; vRest=position; vOrg=aOrg;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock; ${NOISE}
+varying float vOrg; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock; ${NOISE}
 float gH,gWet,gRough,gEmb; vec3 gSSS;
 float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,w)/dot(v,v),0.,1.));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -76,6 +76,25 @@ float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,
  float br=vPaint.z*(.65+.7*n)*(1.-cloth); surf=mix(surf,mix(vec3(.42,.2,.23),vec3(.14,.05,.13),smoothstep(.25,.9,br)),smoothstep(.04,.6,br)*.85);
  vec3 col=mix(surf,inner,inS);
  float edge=smoothstep(.0012,.0024,depth)*(1.-smoothstep(.0028,.0046,depth)); col=mix(col,vec3(.34,.03,.025),edge*.8);
+ // ---- organs
+ float isO=step(1.5,vOrg), orgH=0.; int oid=int(vOrg+.5);
+ if(isO>.5){
+  float cut=smoothstep(.0026,.0042,vData.x+(n-.5)*.0012); vec3 s=vInner, c2=vInner*.8; float ves=1.-smoothstep(.0,.045,abs(fbm(p*34.+4.)-.5));
+  if(oid==2){ float cell=vn(p*150.); s=mix(vec3(.62,.28,.27),vec3(.44,.17,.19),smoothstep(.35,.7,n)); s=mix(s,vec3(.2,.1,.12),smoothstep(.55,.8,n2)*.45); float lob=1.-smoothstep(.0,.03,abs(fbm(p*16.+11.)-.5)); s*=1.-.35*lob; c2=mix(vec3(.5,.14,.14),vec3(.25,.03,.04),step(.6,vn(p*420.))); orgH=cell*.0009-lob*.0012; }
+  else if(oid==3){ s=mix(vec3(.36,.035,.035),vec3(.24,.015,.02),n); float fatty=smoothstep(.56,.66,fbm(p*30.+2.)); s=mix(s,vec3(.58,.4,.18),fatty*.8); s=mix(s,vec3(.13,.02,.06),ves*.75*(1.-fatty)); c2=mix(vec3(.34,.02,.02),vec3(.12,.0,.01),fib); orgH=fatty*.0016+ves*.001+fib*.0008; }
+  else if(oid==4){ s=mix(vec3(.25,.05,.032),vec3(.17,.028,.02),big); c2=mix(vec3(.3,.06,.035),vec3(.14,.015,.012),n2); orgH=n2*.0003; }
+  else if(oid==5||oid==12){ float ring=.5+.5*sin(p.x*520.+n*9.); s=mix(vec3(.6,.3,.25),vec3(.46,.17,.15),n); if(oid==12) s=mix(vec3(.46,.27,.2),vec3(.34,.15,.12),n); s=mix(s,vec3(.38,.05,.06),ves*.7); c2=mix(vec3(.42,.16,.1),vec3(.2,.09,.03),n2); orgH=ring*(oid==12?.0011:.0006)+ves*.0006; }
+  else if(oid==6){ vec3 w=p*62.+3.*vec3(fbm(p*38.),fbm(p*38.+9.),fbm(p*38.+21.)); float g=abs(fbm(w)-.5); float gro=1.-smoothstep(.0,.07,g); float mid=1.-smoothstep(.0,.004,abs(p.x)); gro=max(gro,mid*step(1.66,p.y)); s=mix(vec3(.6,.38,.35),vec3(.3,.1,.1),gro*.85); s=mix(s,vec3(.42,.05,.06),ves*.45); c2=mix(vec3(.6,.46,.4),vec3(.4,.25,.23),smoothstep(.4,.6,n)); orgH=-gro*.0042; }
+  else if(oid==7){ float rug=1.-smoothstep(.0,.06,abs(fbm(vec3(p.x*26.,p.y*60.,p.z*26.))-.5)); s=mix(vec3(.56,.29,.21),vec3(.42,.17,.13),n); s=mix(s,vec3(.36,.05,.06),ves*.6); c2=vec3(.4,.22,.07)*(.6+.6*n2); orgH=rug*.0012; }
+  else if(oid==8){ s=mix(vec3(.3,.06,.045),vec3(.2,.03,.03),n); c2=mix(vec3(.36,.12,.08),vec3(.22,.03,.03),smoothstep(.45,.6,vn(p*170.))); orgH=n2*.0004; }
+  else if(oid==9){ s=mix(vec3(.23,.035,.075),vec3(.14,.015,.05),n); c2=vec3(.16,.01,.03)*(.6+.8*n2); orgH=n*.0012; }
+  else if(oid==10){ float lob=vn(p*230.); s=mix(vec3(.6,.42,.22),vec3(.48,.28,.15),lob); orgH=lob*.0022; c2=s*.8; }
+  else if(oid==11){ s=mix(vec3(.16,.26,.05),vec3(.09,.16,.03),n); c2=vec3(.12,.2,.02); }
+  else if(oid==13){ s=mix(vec3(.58,.37,.28),vec3(.46,.24,.18),n); s=mix(s,vec3(.4,.06,.06),ves*.5); c2=vec3(.5,.34,.1); orgH=n2*.0005; }
+  else { float r=smoothstep(.3,.5,abs(fract(p.y*95.)-.5)); s=mix(vec3(.64,.5,.44),vec3(.5,.2,.18),r); orgH=-r*.0016; c2=vec3(.5,.2,.18); }
+  col=mix(s,c2,cut); orgH+=cut*n2*.0016; inS=1.; cloth=0.; bone=0.;
+  col=mix(vec3(dot(col,vec3(.36)))*vec3(1.,.96,.94),col,1.-uPallor*.35);
+ }
  // blood film
  float b=vPaint.x+(n-.5)*.35+(n2-.5)*.18; float bm=smoothstep(.2,.36,b)*step(.01,vPaint.x);
  vec3 bc=mix(vec3(.30,.012,.010),vec3(.085,.0,.002),smoothstep(.35,.95,b));
@@ -89,6 +108,7 @@ float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,
  gWet=max(bm*(1.-.4*cloth),inS*.85)*(1.-cm*.75);
  gRough=mix(mix(.56-.1*pore,.92,cloth),.34,inS); gRough=mix(gRough,.24,bm*(1.-.5*cloth)); gRough=mix(gRough,.9,cm); gRough=mix(gRough,.22+.4*n2,fm); gWet=max(gWet,fm*.8);
  gH=pore*.00022*(1.-inS)+n2*.00022*(1.-inS)+(cloth*weave*.0005+cloth*.004*big)*(1.-inS)+inS*(fib*.0028*inM*(1.-bone)+n2*.0018+n*.003)+bm*.0012+fm*n*.003+cm*(n*.004-crack*.002)-(vein*-.00008)*(1.-inS);
+ if(isO>.5){ gH=orgH+bm*.0008+fm*n*.003+cm*n*.004; gRough=mix(gRough,.27,(1.-cm)*(1.-bm)); gWet=max(gWet,.95*(1.-cm)); }
  gSSS=mix(vec3(.5,.10,.05),vec3(.45,.02,.015),inS)*(1.-cloth*(1.-inS))*(1.-cm)*(1.-bone*inS*.8)*(1.-bm*.5);
  diffuseColor.rgb=col;
 }`)

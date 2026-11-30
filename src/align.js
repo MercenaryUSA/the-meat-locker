@@ -37,7 +37,7 @@ export class Aligner {
   // closest body part to a ray that misses everything
   near(ray) {
     const { ch } = this.G, c = new V3(), q = new V3(); let best = null, bd = REACH;
-    for (const piece of ch.pieces.values()) for (const body of piece.bodies) if (body) for (const s of body.spheres) { body.toWorld(s.c, c); ray.closestPointToPoint(c, q); const d = q.distanceTo(c) - s.r; if (d < bd) { bd = d; best = { piece, body, c: c.clone(), q: q.clone() }; } }
+    for (const piece of ch.pieces.values()) for (const body of piece.bodies) if (body && !piece.org?.in) for (const s of body.spheres) { body.toWorld(s.c, c); ray.closestPointToPoint(c, q); const d = q.distanceTo(c) - s.r; if (d < bd) { bd = d; best = { piece, body, c: c.clone(), q: q.clone() }; } }
     if (!best) return null; const { piece, body } = best, dir = best.c.clone().sub(best.q), L = dir.length(); if (L < 1e-4) return null; dir.multiplyScalar(1 / L);
     const o = body.toRest(best.q, new V3()), e = body.dirToRest(dir, new V3()), vb = ch.vox, p = new V3();
     for (let t = 0; t < L + .06; t += .003) {
@@ -47,15 +47,15 @@ export class Aligner {
     return null;
   }
   // where the view ray entered the undamaged body, so wounds never disturb the orientation
-  entry(h) { const p = h.rest.clone(), vb = this.G.ch.vox; for (let k = 0; k < 90 && vb.at(p.x, p.y, p.z, vb.sdf0) < -.001; k++) p.addScaledVector(h.rdir, -.004); return p; }
+  entry(h) { const p = h.rest.clone(), vb = this.G.ch.vox; if (h.piece.org && !h.piece.org.in) return p; for (let k = 0; k < 90 && vb.at(p.x, p.y, p.z, vb.orig) < -2; k++) p.addScaledVector(h.rdir, -.004); return p; }
   frame(h, shift) {
     const { ch, camera: cam } = this.G, vb = ch.vox, p = this.entry(h), own = h.own, body = h.body, T = { i: [0, 0, 0, 0], w: [0, 0, 0, 0] };
     const axisOf = (b) => (b <= 4 ? UP.clone() : BONES[b].dir.clone()); let n = axisOf(own).applyQuaternion(body.q);
     vb.weights(p.x, p.y, p.z, own, T); const sum = new V3(); // blend axes across joints
     for (let k = 0; k < 4; k++) { const b = T.i[k]; if (!T.w[k] || b >= NB) continue; const bd = h.piece.body(b); if (!bd) continue; const a = axisOf(b).applyQuaternion(bd.q); sum.addScaledVector(a, T.w[k] * (a.dot(n) < 0 ? -1 : 1)); }
     if (sum.lengthSq() > .05) n.copy(sum).normalize();
-    const s = .018, f = (x, y, z) => vb.at(x, y, z, vb.sdf0), out = new V3(f(p.x + s, p.y, p.z) - f(p.x - s, p.y, p.z), f(p.x, p.y + s, p.z) - f(p.x, p.y - s, p.z), f(p.x, p.y, p.z + s) - f(p.x, p.y, p.z - s)); if (out.lengthSq() > 1e-9) out.normalize();
-    const rad = new V3(); if (own <= 4) { const [a, b, z] = ELL[own]; rad.set(p.x / (a * a), 0, (p.z - z) / (b * b)); } else { const B = BONES[own]; rad.copy(p).sub(B.a); rad.addScaledVector(B.dir, -rad.dot(B.dir)); }
+    const s = .018, loose = h.piece.org && !h.piece.org.in, f = (x, y, z) => vb.at(x, y, z, loose ? vb.sdf : vb.orig), out = new V3(f(p.x + s, p.y, p.z) - f(p.x - s, p.y, p.z), f(p.x, p.y + s, p.z) - f(p.x, p.y - s, p.z), f(p.x, p.y, p.z + s) - f(p.x, p.y, p.z - s)); if (out.lengthSq() > 1e-9) out.normalize();
+    const rad = new V3(); if (loose) rad.copy(out); else if (own <= 4) { const [a, b, z] = ELL[own]; rad.set(p.x / (a * a), 0, (p.z - z) / (b * b)); } else { const B = BONES[own]; rad.copy(p).sub(B.a); rad.addScaledVector(B.dir, -rad.dot(B.dir)); }
     if (rad.lengthSq() > 1e-6) rad.normalize(); const flat = Math.abs(out.dot(axisOf(own))); out.addScaledVector(rad, Math.max(0, 1 - flat * 1.3));
     if (out.lengthSq() < .01) out.copy(h.rdir).negate(); const d = out.normalize().negate().applyQuaternion(body.q);
     if (Math.abs(d.dot(n)) > .8) { n = new V3(1, 0, 0).applyQuaternion(cam.quaternion); if (Math.abs(n.dot(d)) > .9) n.set(0, 1, 0).applyQuaternion(cam.quaternion); n.addScaledVector(d, -n.dot(d)).normalize(); } else d.addScaledVector(n, -d.dot(n)).normalize();
@@ -71,13 +71,13 @@ export class Aligner {
   guide(h, ray) { return h || this.near(ray); }
   touch(h, ray, shift) { const g = this.guide(h, ray); return g && !(g.gap > TOUCH) ? this.prep(g, shift) : null; }
   // refresh a stored hit after the body has moved or been rebuilt
-  live(h) { const g = { rest: h.rest, r: .06 }; const { ch } = this.G; if (!ch.resolve(g)) return null; const piece = ch.pieces.get(g.label), body = piece.body(h.own), r = { ...h, piece, body, bone: body.bone }; r.point = body.toWorld(h.rest, new V3()); r.dir = h.rdir.clone().applyQuaternion(body.q); r.normal = r.dir.clone().negate(); return r; }
+  live(h) { const g = { rest: h.rest, r: .06, label: h.piece.label }; const { ch } = this.G; if (!ch.resolve(g)) return null; const piece = ch.pieces.get(g.label), body = piece.body(h.own), r = { ...h, piece, body, bone: body.bone }; r.point = body.toWorld(h.rest, new V3()); r.dir = h.rdir.clone().applyQuaternion(body.q); r.normal = r.dir.clone().negate(); return r; }
   // locked plunge for tools that keep cutting: the kerf stays in one plane while it deepens
   plunge(h, ray, shift, step, tick) {
     let L = this.lk; const g = this.guide(h, ray), ok = g && !(g.gap > TOUCH);
     if (L) { const b = this.live(L.h), w = b && b.body.toWorld(L.e, new V3()); const off = w ? ray.distanceToPoint(w) : 9; if (!b || L.shift !== shift || off > (ok && off < .16 ? .06 : .1)) L = this.lk = null; else L.b = b; }
     if (!L) { if (!ok) return null; const k = this.prep(g, shift); L = this.lk = { h: k, b: k, e: this.entry(g), depth: 0, shift, idle: 0 }; L.depth = Math.max(0, k.rest.clone().sub(L.e).dot(k.f.d)) - .008; if (L.depth > .26) L.depth = 0; }
-    if (tick && !L.done) { const c = L.e.clone().addScaledVector(L.h.f.d, L.depth), s = this.G.ch.resolve({ rest: c, r: .09 }) ? this.live({ ...L.b, rest: c }) : null; if (s) { const n = step({ ...s, rest: c, f: L.h.f, rdir: L.h.f.d }, L); L.depth += n ? (n.bone > n.n * .25 ? .007 : .0125) : .014; L.idle = n && n.n ? 0 : L.idle + 1; } else L.idle++; if (L.idle > 8 && L.depth > .05 || L.depth > .36) L.done = true; }
+    if (tick && !L.done) { const c = L.e.clone().addScaledVector(L.h.f.d, L.depth), s = this.G.ch.resolve({ rest: c, r: .12, label: L.b.piece.label }) ? this.live({ ...L.b, rest: c }) : null; if (s) { const n = step({ ...s, rest: c, f: L.h.f, rdir: L.h.f.d }, L); L.depth += n ? (n.bone > n.n * .25 ? .007 : .0125) : .014; L.idle = n && n.n ? 0 : L.idle + 1; } else L.idle++; if (L.idle > 8 && L.depth > .05 || L.depth > .36) L.done = true; }
     return L;
   }
   // pose the model; false = nothing nearby, fall back to the free-hand pose

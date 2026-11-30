@@ -35,7 +35,7 @@ export class World {
   step(dt, sub = 10) {
     const h = dt / sub, B = this.bodies, P = this.pairs; P.length = 0;
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
-      const a = B[i], b = B[j]; if (a.piece === b.piece && a.skip && a.skip[b.bone]) continue;
+      const a = B[i], b = B[j]; if (a.ghost || b.ghost) continue; if (a.piece === b.piece && a.skip && a.skip[b.bone]) continue;
       if (a.piece !== b.piece && (a.age < .3 || b.age < .3)) continue;
       const R = a.rad + b.rad + .1; if (a.p.distanceToSquared(b.p) < R * R) P.push(a, b);
     }

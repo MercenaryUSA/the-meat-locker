@@ -1,5 +1,6 @@
 // Volumetric body: a signed distance field in rest space that can be carved, split and re-meshed.
 import * as THREE from 'three';
+import { ORGANS, CAVITY, BASE } from './organs.js';
 
 export const V = 0.006, NX = 304, NY = 330, NZ = 70;
 export const OX = -NX * V / 2, OY = -0.03, OZ = -0.185;
@@ -9,7 +10,8 @@ const CAP = 0.04;
 const idx = (x, y, z) => x + SY * y + SZ * z;
 
 export const MAT = { FLESH: 0, BONE: 1, LUNG: 2, HEART: 3, LIVER: 4, GUTS: 5, BRAIN: 6, STOMACH: 7 };
-const MATCOL = [[0.42, 0.035, 0.03], [0.86, 0.78, 0.62], [0.62, 0.22, 0.22], [0.4, 0.02, 0.04], [0.28, 0.05, 0.035], [0.72, 0.38, 0.33], [0.78, 0.5, 0.48], [0.66, 0.4, 0.28]];
+export const NM = 15;
+const MATCOL = [[0.42, 0.035, 0.03], [0.86, 0.78, 0.62], [0.62, 0.22, 0.22], [0.4, 0.02, 0.04], [0.28, 0.05, 0.035], [0.72, 0.38, 0.33], [0.78, 0.5, 0.48], [0.62, 0.33, 0.24], [0.33, 0.07, 0.055], [0.26, 0.04, 0.085], [0.68, 0.46, 0.26], [0.2, 0.3, 0.07], [0.5, 0.29, 0.25], [0.66, 0.44, 0.34], [0.72, 0.52, 0.48]];
 
 // [name, parent, segment a, segment b, radius]
 export const BONES = [
@@ -132,13 +134,9 @@ function prims() {
   // --- skeleton & organs
   const bc = (a, c, ra, rb = ra) => B.push({ a, c, ra, rb, k: .006, m: MAT.BONE });
   const be = (c, r, m = MAT.BONE) => B.push({ e: c, r, k: .006, m });
-  be([0, 1.1, .022], [.094, .1, .05], MAT.GUTS); be([0, 1.0, .02], [.1, .06, .05], MAT.GUTS);
-  be([-.055, 1.215, .025], [.07, .04, .05], MAT.LIVER); be([.055, 1.2, .02], [.045, .04, .04], MAT.STOMACH);
-  be([.072, 1.35, -.005], [.058, .105, .07], MAT.LUNG); be([-.072, 1.35, -.005], [.058, .105, .07], MAT.LUNG);
-  be([.018, 1.34, .04], [.036, .045, .032], MAT.HEART);
   for (let i = 0; i < 26; i++) { const y = .98 + i * .0236; be([0, y, -.062 + .03 * clamp((y - 1.35) / .2, 0, 1)], [.017, .0095, .019]); }
   bc([0, .97, -.06], [0, 1.58, -.03], .009);
-  be([0, 1.7, -.01], [.064, .084, .084]); be([0, 1.655, .03], [.044, .04, .046]); be([0, 1.705, -.012], [.056, .075, .075], MAT.BRAIN);
+  be([0, 1.7, -.01], [.064, .084, .084]); be([0, 1.655, .03], [.044, .04, .046]); B.push({ e: [0, 1.705, -.012], r: [.056, .075, .075], m: MAT.BRAIN });
   for (const s of [1, -1]) {
     const q = (t, o = 0, z = 0) => [s * (.185 + .866 * t - .5 * o), 1.44 + .5 * t + .866 * o, z];
     bc(m2(s, [.05, 1.62, 0]), m2(s, [.012, 1.588, .066]), .011); bc(m2(s, [.052, 1.655, .03]), m2(s, [.04, 1.655, .062]), .009);
@@ -200,7 +198,7 @@ export class VoxBody {
     this.orig = new Int8Array(N); this.boneD = new Int8Array(N).fill(127);
     this.owner = new Uint8Array(N); this.mat = new Uint8Array(N); this.label = new Uint8Array(N);
     this.blood = new Uint8Array(N); this.burn = new Uint8Array(N); this.bruise = new Uint8Array(N);
-    this.visit = new Uint8Array(N); this.frost = new Uint8Array(N);
+    this.visit = new Uint8Array(N); this.frost = new Uint8Array(N); this.orgD = new Int8Array(N).fill(127); this.orgId = new Uint8Array(N);
     this.dirty = new Set(); this.stack = new Int32Array(1 << 19);
     this.build();
     this.sdf0 = this.sdf.slice();
@@ -223,7 +221,7 @@ export class VoxBody {
       for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) {
         const d = evalPrim(p, OX + x * V, OY + y * V, OZ + z * V), i = idx(x, y, z);
         if (bone) tmp[i] = smin(tmp[i], d, p.k);
-        else { if (p.m === MAT.BRAIN) tmp[i] = Math.max(tmp[i], -d); if (d < 0) mat[i] = p.m; }
+        else { if (p.m === MAT.BRAIN) tmp[i] = Math.max(tmp[i], -d); }
       }
     }
     for (let i = 0; i < N; i++) {
@@ -232,10 +230,20 @@ export class VoxBody {
       const b = Math.max(tmp[i], d + .0035); boneD[i] = clamp(Math.round(b * 2000), -127, 127);
       if (b < 0) mat[i] = MAT.BONE;
     }
+    // hollow out the cavities, leaving bone standing, then place each organ with a gap around it
+    const vis = (P, m, fn) => { const lo = [1e9, 1e9, 1e9], hi = [0, 0, 0]; for (const p of P) { const [l, h] = bbox(p, m); for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], l[k]); hi[k] = Math.max(hi[k], h[k]); } } for (let z = lo[2]; z <= hi[2]; z++) for (let y = lo[1]; y <= hi[1]; y++) for (let x = lo[0]; x <= hi[0]; x++) fn(idx(x, y, z), OX + x * V, OY + y * V, OZ + z * V); };
+    const cav = new Float32Array(N).fill(1), used = new Float32Array(N).fill(1);
+    for (const c of CAVITY) vis([c], .012, (i, x, y, z) => { cav[i] = Math.min(cav[i], evalPrim(c, x, y, z)); });
+    for (let i = 0; i < N; i++) if (cav[i] < .012) { const c = Math.max(cav[i], .0025 - tmp[i]); sdf[i] = Math.max(sdf[i], -c); cav[i] = c; }
+    for (const o of ORGANS) {
+      const val = new Map();
+      vis(o.p, .022, (i, x, y, z) => { let d = 1; for (const p of o.p) d = smin(d, evalPrim(p, x, y, z), o.k); val.set(i, Math.max(d, .0085 - used[i], cav[i] + .003)); });
+      for (const [i, d] of val) { used[i] = Math.min(used[i], d); if (d < sdf[i] && d < .006) sdf[i] = d; if (d < 0) { this.orgId[i] = o.i + 1; mat[i] = o.mat; owner[i] = o.bone; boneD[i] = 127; } const q = clamp(Math.round(d * 2000), -127, 127); if (q < this.orgD[i]) this.orgD[i] = q; }
+    }
   }
   fresh() {
     this.sdf.set(this.sdf0); this.blood.fill(0); this.burn.fill(0); this.bruise.fill(0); this.frost.fill(0); this.label.fill(0);
-    const tot = []; for (let i = 0; i < N; i++) if (this.sdf[i] < 0) { this.label[i] = 1; tot.push(i); }
+    const tot = []; this.organVox = ORGANS.map(() => []); for (let i = 0; i < N; i++) if (this.sdf[i] < 0) { const o = this.orgId[i]; if (o) { this.label[i] = BASE + o - 1; this.organVox[o - 1].push(i); } else { this.label[i] = 1; tot.push(i); } }
     for (let i = 0; i < CX * CY * CZ; i++) this.dirty.add(i);
     return tot;
   }
@@ -258,10 +266,10 @@ export class VoxBody {
   vox(p) { const x = Math.round((p.x - OX) / V), y = Math.round((p.y - OY) / V), z = Math.round((p.z - OZ) / V); return !(x >= 1 && y >= 1 && z >= 1 && x < NX - 1 && y < NY - 1 && z < NZ - 1) ? -1 : idx(x, y, z); }
   posOf(i, out) { return out.set(OX + (i % NX) * V, OY + (((i / NX) | 0) % NY) * V, OZ + ((i / SZ) | 0) * V); }
   range(p, R) { const g = (v, o, n) => [clamp(Math.floor((v - R - o) / V), 1, n - 2), clamp(Math.ceil((v + R - o) / V), 1, n - 2)]; return [...g(p.x, OX, NX), ...g(p.y, OY, NY), ...g(p.z, OZ, NZ)]; }
-  nearSolid(p, r, label = 0) {
+  nearSolid(p, r, label = 0, flesh = false) {
     const [x0, x1, y0, y1, z0, z1] = this.range(p, r); let best = -1, bd = 1e9;
     for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = idx(x, y, z); if (this.sdf[i] >= 0 || (label && this.label[i] !== label)) continue;
+      const i = idx(x, y, z); if (this.sdf[i] >= 0 || (label && this.label[i] !== label) || (flesh && this.label[i] >= BASE)) continue;
       const d = (OX + x * V - p.x) ** 2 + (OY + y * V - p.y) ** 2 + (OZ + z * V - p.z) ** 2; if (d < bd) { bd = d; best = i; }
     }
     return best;
@@ -269,8 +277,9 @@ export class VoxBody {
   /* Carve with a tool sdf (negative = inside tool). o: {label, owners, bone 0..1, boneShift, blood, burn, paint} */
   carve(tool, c, r, o = {}) {
     const { sdf, label, owner, boneD, mat } = this, bp = o.bone ?? 1, shift = (1 - bp) * (o.boneShift ?? r), pad = o.paint ?? .018;
-    const [x0, x1, y0, y1, z0, z1] = this.range(c, r + pad);
-    const st = { n: 0, bone: 0, mats: [0, 0, 0, 0, 0, 0, 0, 0], c: new THREE.Vector3() };
+    let [x0, x1, y0, y1, z0, z1] = this.range(c, r + pad);
+    if (o.clip) { const q = this.range(o.clip.c0, o.clip.rad + .03); x0 = Math.max(x0, q[0]); x1 = Math.min(x1, q[1]); y0 = Math.max(y0, q[2]); y1 = Math.min(y1, q[3]); z0 = Math.max(z0, q[4]); z1 = Math.min(z1, q[5]); }
+    const st = { n: 0, bone: 0, mats: new Array(NM).fill(0), c: new THREE.Vector3() };
     for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) {
       let i = idx(x0, y, z);
       for (let x = x0; x <= x1; x++, i++) {
@@ -381,7 +390,7 @@ export class VoxBody {
   meshChunk(ci) {
     const ox = (ci % CX) * CH, oy = (((ci / CX) | 0) % CY) * CH, oz = ((ci / (CX * CY)) | 0) * CH, { sdf, label } = this, out = new Map(), M = CH + 1;
     const xe = Math.min(NX - 2, ox + CH), ye = Math.min(NY - 2, oy + CH), ze = Math.min(NZ - 2, oz + CH), D = [1, SY, SZ];
-    const get = (lab) => { let b = out.get(lab); if (!b) { b = { map: new Int32Array(M * M * M).fill(-1), pos: [], nor: [], data: [], paint: [], inner: [], si: [], sw: [], ind: [] }; out.set(lab, b); } return b; };
+    const get = (lab) => { let b = out.get(lab); if (!b) { b = { map: new Int32Array(M * M * M).fill(-1), pos: [], nor: [], data: [], paint: [], org: [], inner: [], si: [], sw: [], ind: [] }; out.set(lab, b); } return b; };
     for (let z = Math.max(1, oz); z < ze; z++) for (let y = Math.max(1, oy); y < ye; y++) for (let x = Math.max(1, ox); x < xe; x++) {
       const i = idx(x, y, z), s0 = sdf[i] < 0;
       for (let d = 0; d < 3; d++) {
@@ -400,15 +409,15 @@ export class VoxBody {
     for (let a = 0; a < 8; a++) for (let d = 1; d < 8; d <<= 1) { if (a & d) continue; const sa = s[c[a]], se = s[c[a | d]]; if ((sa < 0) === (se < 0)) continue; const t = sa / (sa - se); px += (a & 1) + (d === 1 ? t : 0); py += ((a >> 1) & 1) + (d === 2 ? t : 0); pz += ((a >> 2) & 1) + (d === 4 ? t : 0); n++; }
     if (n) { px /= n; py /= n; pz /= n; } else px = py = pz = .5;
     const X = OX + (x + px) * V, Y = OY + (y + py) * V, Z = OZ + (z + pz) * V;
-    let de = 0, bo = 0, bl = 0, bu = 0, br = 0, fr = 0, r = 0, g = 0, bb = 0, own = -1, ws = -1, mw = 0;
+    let de = 0, od = 0, om = 0, bo = 0, bl = 0, bu = 0, br = 0, fr = 0, r = 0, g = 0, bb = 0, own = -1, ws = -1, mw = 0;
     for (let k = 0; k < 8; k++) {
-      const j = c[k], w = (k & 1 ? px : 1 - px) * (k & 2 ? py : 1 - py) * (k & 4 ? pz : 1 - pz); de += this.orig[j] * w; bo += this.boneD[j] * w;
+      const j = c[k], w = (k & 1 ? px : 1 - px) * (k & 2 ? py : 1 - py) * (k & 4 ? pz : 1 - pz); de += this.orig[j] * w; od += this.orgD[j] * w; bo += this.boneD[j] * w;
       bl += this.blood[j]; bu += this.burn[j]; br += this.bruise[j]; fr += this.frost[j];
-      if (s[j] < 0) { const m = this.mat[j] === 1 ? 0 : this.mat[j], C = MATCOL[m]; r += C[0]; g += C[1]; bb += C[2]; mw++; if (w >= ws) { ws = w; own = this.owner[j]; } }
+      if (s[j] < 0) { const m = this.mat[j] === 1 ? 0 : this.mat[j], C = MATCOL[m]; r += C[0]; g += C[1]; bb += C[2]; mw++; if (w >= ws) { ws = w; own = this.owner[j]; om = this.orgId[j] ? this.mat[j] : 0; } }
     }
     if (own < 0) { own = this.owner[i]; [r, g, bb] = MATCOL[0]; mw = 1; }
     const nn = this.grad(X, Y, Z, NV), id = b.pos.length / 3; b.pos.push(X, Y, Z); b.nor.push(nn.x, nn.y, nn.z);
-    b.data.push(-de / 2000, bo / 2000); b.paint.push(bl / 2040, bu / 2040, br / 2040, fr / 2040); b.inner.push(r / mw, g / mw, bb / mw);
+    b.org.push(om); if (om) { de = od; [r, g, bb] = MATCOL[om]; mw = 1; } b.data.push(-de / 2000, bo / 2000); b.paint.push(bl / 2040, bu / 2040, br / 2040, fr / 2040); b.inner.push(r / mw, g / mw, bb / mw);
     this.weights(X, Y, Z, own, WT); b.si.push(WT.i[0], WT.i[1], WT.i[2], WT.i[3]); b.sw.push(WT.w[0], WT.w[1], WT.w[2], WT.w[3]);
     b.map[mi] = id; return id;
   }

@@ -9,7 +9,8 @@ import { Character } from './character.js';
 import { buildRoom, Splats } from './room.js';
 import { FX } from './fx.js';
 import { GameAudio } from './audio.js';
-import { Weapons, LIST, CATS } from './weapons.js';
+import { Weapons, LIST, CATS, SIGHT } from './weapons.js';
+import { ORGANS } from './organs.js';
 import { ROOM } from './physics.js';
 
 const $ = (i) => document.getElementById(i), V3 = THREE.Vector3;
@@ -48,8 +49,8 @@ function size() { const w = innerWidth || 800, h = innerHeight || 600; renderer.
 addEventListener('resize', size);
 
 // ---------- input
-const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(0, .1); let orb = 0, yaw = .16, pitch = .03, dist = 3.7, tyaw = yaw, tpitch = pitch, tdist = dist, pan = 0, slow = 0, slowOn = false, pressQ = false, sel = 0;
-const cv = $('c'), setPtr = (e) => ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(0, .1); let orb = 0, yaw = .16, pitch = .03, dist = 3.7, tyaw = yaw, tpitch = pitch, tdist = dist, pan = 0, slow = 0, slowOn = false, pressQ = false, sel = 0, overUI = false, gap = 8, aimOn = null;
+const cv = $('c'), setPtr = (e) => { overUI = e.target !== cv && !!e.target.closest?.('button'); ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); };
 cv.addEventListener('pointerdown', (e) => { G.audio.init(); setPtr(e); try { cv.setPointerCapture(e.pointerId); } catch { } if (e.button === 0) { G.down = true; pressQ = true; } else orb = 1; });
 addEventListener('pointermove', (e) => { setPtr(e); if (orb) { tyaw -= e.movementX * .006; tpitch = THREE.MathUtils.clamp(tpitch + e.movementY * .004, -.28, .85); } });
 addEventListener('pointerup', (e) => { if (e.button === 0) { G.down = false; G.w?.up(); } else orb = 0; }); addEventListener('blur', () => { G.down = false; orb = 0; G.w?.up(); });
@@ -71,11 +72,18 @@ const onLens = (k) => { if (G.time - lensN < .12) return; lensN = G.time; const 
 
 // ---------- HUD
 const ecg = $('ecg').getContext('2d'); let ex = 0, ep = 0, ey = 54;
+const X = $('xh');
+function sight(h, dt) { // gun crosshair: sits exactly on the aim ray, opens with recoil, turns green on target
+  const s = SIGHT[G.w.cur], show = !!s && !G.paused && !(overUI && !G.down); if (X.hidden === show) X.hidden = !show; if (!show) return;
+  gap += (s[0] + s[1] * Math.min(1.4, G.w.recoil) + (G.w.cur === 'minigun' ? 7 * G.w.spin : 0) - gap) * Math.min(1, dt * 22); X.style.transform = `translate(${(ptr.x + 1) / 2 * innerWidth}px,${(1 - ptr.y) / 2 * innerHeight}px)`; X.style.setProperty('--g', gap.toFixed(1) + 'px'); if (aimOn !== !!h) { aimOn = !!h; X.classList.toggle('hot', aimOn); }
+}
+let orgN = 0; const orgEls = ORGANS.map((d) => { const li = document.createElement('li'); li.textContent = d.name; $('orgs').append(li); return [d, li]; });
 function hud(dt) {
   const c = G.ch; ecg.globalCompositeOperation = 'source-over'; const rate = c.alive ? .9 + c.pain * 1.5 + (5.5 - c.blood) * .25 : 0, stp = dt * 150; ep = (ep + dt * rate) % 1; const p = ep, f = !c.alive ? (Math.random() - .5) * .02 : (p < .1 ? .12 * Math.sin(p * 31) : p > .15 && p < .18 ? -.15 : p >= .18 && p < .22 ? 1 : p >= .22 && p < .26 ? -.35 : p > .35 && p < .5 ? .22 * Math.sin((p - .35) * 21) : 0); const ny = 62 - f * 46;
   ecg.clearRect(ex, 0, stp + 22, 108); ecg.strokeStyle = c.alive ? '#d43a26' : '#6b4a40'; ecg.lineWidth = 2.5; ecg.beginPath(); ecg.moveTo(ex, ey); ecg.lineTo(ex + stp, ny); ecg.stroke(); ex += stp; ey = ny; if (ex > 500) { ex = 0; ecg.clearRect(0, 0, 20, 108); }
   $('bb').style.transform = `scaleX(${c.blood / 5.5})`; $('pb').style.transform = `scaleX(${c.pain})`; $('bl').textContent = c.blood.toFixed(1) + ' L'; shown += (sc - shown) * Math.min(1, dt * 9); $('score').textContent = Math.round(shown).toLocaleString(); $('combo').textContent = comboN >= 2 ? '×' + Math.floor(comboN) : '';
-  $('stats').innerHTML = `${G.stats.limbs} severed<br>${G.stats.bones} bones broken<br>${G.stats.blood.toFixed(1)} L spilled<br>best ${Math.max(best, Math.floor(sc)).toLocaleString()}`;
+  if ((orgN += dt) > .2) { orgN = 0; orgEls.forEach(([d, el]) => { const v = c.oh?.[d.id] ?? 1, st = v > .9 ? 'ok' : v > .55 ? 'hurt' : v > 0 ? 'bad' : 'gone'; if (el.className !== st) el.className = st; }); $('ab').style.transform = `scaleX(${c.air})`; }
+  $('stats').innerHTML = `${G.stats.limbs} severed<br>${G.stats.bones} bones broken<br>${G.stats.organs || 0} organs removed<br>${G.stats.blood.toFixed(1)} L spilled<br>best ${Math.max(best, Math.floor(sc)).toLocaleString()}`;
 }
 
 // ---------- loop
@@ -89,6 +97,7 @@ function tick(real) {
   let fp = null; for (const q of G.ch.pieces.values()) if (!fp || q.vox.length > fp.vox.length) fp = q; const fb = fp && fp.body(2); const drift = G.paused ? .12 * Math.sin(now2 += real * .25) : 0, py = fb ? THREE.MathUtils.clamp(fb.p.y - .12, .5, 1.5) : .9; if (fb) { tgt.x += (THREE.MathUtils.clamp(fb.p.x, -2.2, 2.2) * .85 - tgt.x) * Math.min(1, real * 2.5); tgt.z += (THREE.MathUtils.clamp(fb.p.z, -1.4, 1.4) * .85 - tgt.z) * Math.min(1, real * 2.5); } pan = THREE.MathUtils.clamp(pan, -1.2, .9); tgt.y += (Math.max(.15, py + pan) - tgt.y) * Math.min(1, real * 5); tmp.set(Math.sin(yaw + drift) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw + drift) * Math.cos(pitch)).multiplyScalar(dist); camera.position.copy(tgt).add(tmp);
   camera.position.x = THREE.MathUtils.clamp(camera.position.x, ROOM.x0 + .15, ROOM.x1 - .15); camera.position.z = THREE.MathUtils.clamp(camera.position.z, ROOM.z0 + .15, ROOM.z1 - .15); camera.position.y = THREE.MathUtils.clamp(camera.position.y, .12, ROOM.y1 - .25); camera.lookAt(tgt); camera.rotateZ((Math.random() - .5) * shk * .012); camera.rotateX((Math.random() - .5) * shk * .02); camera.rotateY((Math.random() - .5) * shk * .02); camera.updateMatrixWorld();
   ray.setFromCamera(ptr, camera); const h = G.paused ? null : G.ch.pick(ray.ray.origin, ray.ray.direction); if (h) { G.cursor.copy(h.point); lastD = h.t; } else G.cursor.copy(ray.ray.origin).addScaledVector(ray.ray.direction, lastD);
+  sight(h, real);
   if (pressQ && !G.paused) { pressQ = false; G.w.press(h, ray.ray); } G.w.update(dt, h, ray.ray); G.w.updateDiscs(dt); G.prevRay.copy(ray.ray); for (const f of G.q.splice(0)) f();
   G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time); hud(real);
   comboT -= real; if (comboT < 0) comboN = Math.max(1, comboN - real * 4); lensT += real; if (lensT > .12) { lensT = 0; lens.globalCompositeOperation = 'destination-out'; lens.fillStyle = 'rgba(0,0,0,.035)'; lens.fillRect(0, 0, 4e3, 4e3); lens.globalCompositeOperation = 'source-over'; }
@@ -107,5 +116,5 @@ async function boot() {
   go.onclick = () => { G.audio.init(); G.paused = false; $('start').classList.add('off'); document.body.classList.remove('nohud'); go.blur(); };
   requestAnimationFrame((t) => { clock.t = t; frame(t); });
 }
-if (import.meta.env.DEV) Object.assign(window, { G, setPan: (p) => pan = p, pick: (i) => pick(i), THREE, tick, setView: (a, b, c) => { yaw = tyaw = a; pitch = tpitch = b; dist = tdist = c; }, setPtr: (x, y) => ptr.set(x, y), tgt });
+if (import.meta.env.DEV) Object.assign(window, { ORGANS, G, setPan: (p) => pan = p, pick: (i) => pick(i), THREE, tick, setView: (a, b, c) => { yaw = tyaw = a; pitch = tpitch = b; dist = tdist = c; }, setPtr: (x, y) => ptr.set(x, y), tgt });
 boot().catch((e) => { $('go').textContent = 'Failed to start: ' + e.message; console.error(e); });

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ROOM } from './physics.js';
 const V3 = THREE.Vector3, rnd = (a, b) => a + Math.random() * (b - a), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new V3(), t1 = new V3(), t2 = new V3(), UP = new V3(0, 1, 0), C = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-const GIBCOL = [[.34, .02, .02], [.8, .7, .52], [.55, .16, .16], [.32, .01, .03], [.22, .03, .02], [.62, .28, .24], [.7, .42, .4], [.55, .3, .2]];
+const GIBCOL = [[.34, .02, .02], [.8, .7, .52], [.55, .16, .16], [.32, .01, .03], [.22, .03, .02], [.62, .28, .24], [.7, .42, .4], [.5, .26, .18], [.26, .05, .04], [.22, .03, .07], [.55, .36, .2], [.16, .24, .05], [.42, .22, .19], [.55, .34, .26], [.6, .42, .38]];
 
 class Sprites {
   constructor(scene, n, add) {
@@ -42,7 +42,7 @@ export class FX {
   gib(p, v, s, col) { const g = this.g[this.gi], i = this.gi; this.gi = (this.gi + 1) % this.GN; g.l = 1; g.rest = 0; g.p.copy(p); g.v.copy(v); g.q.setFromEuler(new THREE.Euler(rnd(0, 6), rnd(0, 6), rnd(0, 6))); g.w.set(rnd(-12, 12), rnd(-12, 12), rnd(-12, 12)); g.s.copy(s); this.gm.setColorAt(i, C.setRGB(...col)); this.gm.instanceColor.needsUpdate = true; return g; }
   gibs(p, dir, n, mats, spd) {
     if (this.ice) n = Math.min(26, n + 6); const tot = mats.reduce((a, b) => a + b, 0) || 1, d = new V3().copy(dir); if (d.lengthSq() > 0) d.normalize();
-    for (let i = 0; i < n; i++) { let r = Math.random() * tot, m = 0; while (m < 7 && (r -= mats[m]) > 0) m++; const s = rnd(.005, .011) + Math.pow(Math.random(), 4) * .016, bone = m === 1, c = GIBCOL[m], k = rnd(.6, 1.1); t2.set(rnd(-1, 1), rnd(-.4, 1.1), rnd(-1, 1)).multiplyScalar(.7).add(d).multiplyScalar(spd * rnd(.2, .9)); this.gib(t1.copy(p).add(S.set(rnd(-.02, .02), rnd(-.02, .02), rnd(-.02, .02))), t2, new V3(bone ? s * .4 : s, bone ? s * .35 : s * rnd(.4, 1), bone ? s * 1.5 : s * rnd(.8, 1.6)), this.ice ? [c[0] * .5 + .3, c[1] * .5 + .38, c[2] * .5 + .46] : [c[0] * k, c[1] * k, c[2] * k]); }
+    for (let i = 0; i < n; i++) { let r = Math.random() * tot, m = 0; while (m < mats.length - 1 && (r -= mats[m]) > 0) m++; const s = rnd(.005, .011) + Math.pow(Math.random(), 4) * .016, bone = m === 1, c = GIBCOL[m], k = rnd(.6, 1.1); t2.set(rnd(-1, 1), rnd(-.4, 1.1), rnd(-1, 1)).multiplyScalar(.7).add(d).multiplyScalar(spd * rnd(.2, .9)); this.gib(t1.copy(p).add(S.set(rnd(-.02, .02), rnd(-.02, .02), rnd(-.02, .02))), t2, new V3(bone ? s * .4 : s, bone ? s * .35 : s * rnd(.4, 1), bone ? s * 1.5 : s * rnd(.8, 1.6)), this.ice ? [c[0] * .5 + .3, c[1] * .5 + .38, c[2] * .5 + .46] : [c[0] * k, c[1] * k, c[2] * k]); }
   }
   eyeball(p) { this.gib(p, t2.set(rnd(-.6, .6), 1, rnd(.6, 1.6)), new V3(.015, .018, .013), [.85, .8, .72]); }
   teeth(p) { for (let i = 0; i < 8; i++) this.gib(p, t2.set(rnd(-.8, .8), rnd(0, 1.2), rnd(.4, 1.6)), new V3(.0032, .0045, .0028), [.85, .78, .6]); }

@@ -11,7 +11,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none
 .hud{position:fixed;pointer-events:none;text-shadow:0 1px 3px #000;transition:opacity .25s}.nohud .hud{opacity:0}
 #tl{left:26px;top:22px;width:250px}#tl h1{font-size:12px;letter-spacing:.3em;font-weight:600;color:#a9987e;display:flex;justify-content:space-between}
 #state{color:#d43a26}#ecg{display:block;width:250px;height:54px;margin:8px 0 6px;border-bottom:1px solid #5a4a3a66}
-.bar{height:5px;background:#0009;margin:3px 0 8px;position:relative}.bar i{position:absolute;inset:0;transform-origin:left;background:#b3170f}.bar.p i{background:#d99a2b}
+.bar{height:5px;background:#0009;margin:3px 0 8px;position:relative}.bar i{position:absolute;inset:0;transform-origin:left;background:#b3170f}.bar.o i{background:#5f93a8}#orgs{list-style:none;padding:0;margin-top:12px;columns:2;column-gap:12px;font-size:12px;line-height:1.65;color:#c9bca6}#orgs li::before{content:'';display:inline-block;width:7px;height:7px;margin-right:7px;background:#7d9a55}#orgs .hurt::before{background:#d99a2b}#orgs .bad::before{background:#d43a26}#orgs .gone{color:#6e6253;text-decoration:line-through}#orgs .gone::before{background:#4a1a14}@media (max-height:620px){#orgs{display:none}}.bar.p i{background:#d99a2b}
 .lb{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.12em;color:#9c8d77}
 #tr{right:26px;top:20px;text-align:right}#score{font-size:44px;line-height:1;font-weight:700;color:#efe4d0;font-variant-numeric:tabular-nums}
 #stats{margin-top:8px;font-size:12px;letter-spacing:.06em;color:#a9987e;font-variant-numeric:tabular-nums}#combo{font-size:17px;color:#d99a2b;height:24px}
@@ -19,7 +19,7 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none
 #call.on{animation:pop 1.5s cubic-bezier(.1,.9,.2,1)}@keyframes pop{0%{opacity:0;transform:scale(1.7)}9%{opacity:1;transform:scale(1)}70%{opacity:1}100%{opacity:0;transform:scale(.98)}}
 #bar{left:0;right:0;bottom:0;padding:34px 12px 12px;display:flex;flex-direction:column;align-items:center;background:linear-gradient(#0000,#000c);pointer-events:none}
 #wn{font-size:19px;font-weight:600;color:#efe4d0}#wt{font-size:12px;color:#a9987e;margin-bottom:7px}
-#ws{display:flex;gap:3px;pointer-events:auto;max-width:100%;overflow-x:auto;padding-bottom:2px}#ws button[hidden]{display:none}#tabs{display:flex;gap:2px;pointer-events:auto;margin-bottom:5px;max-width:100%;overflow-x:auto}#tabs button{background:#0e0c0ac0;border:0;border-bottom:2px solid transparent;color:#a9987e;font:inherit;padding:5px 13px;cursor:pointer;white-space:nowrap}#tabs button:hover{color:#efe4d0}#tabs button.on{color:#efe4d0;border-color:#d43a26}#tabs button:focus-visible{outline:2px solid #d99a2b;outline-offset:-2px}.nohud #tabs,.nohud #ws,.nohud #act{pointer-events:none}
+#ws{display:flex;gap:3px;pointer-events:auto;max-width:100%;overflow-x:auto;padding-bottom:2px}#xh{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;color:#fff;z-index:3}#xh[hidden],.nohud #xh{display:none}#xh.hot{color:#5dff7e}#xh i,#xh b{position:absolute;background:currentColor;box-shadow:0 0 0 1px #000a}#xh i{width:2px;height:11px;left:-1px}#xh i:nth-child(1){top:calc(var(--g)*-1 - 11px)}#xh i:nth-child(2){top:var(--g)}#xh i:nth-child(n+3){width:11px;height:2px;top:-1px}#xh i:nth-child(3){left:calc(var(--g)*-1 - 11px)}#xh i:nth-child(4){left:var(--g)}#xh b{width:3px;height:3px;left:-1.5px;top:-1.5px;border-radius:50%}#ws button[hidden]{display:none}#tabs{display:flex;gap:2px;pointer-events:auto;margin-bottom:5px;max-width:100%;overflow-x:auto}#tabs button{background:#0e0c0ac0;border:0;border-bottom:2px solid transparent;color:#a9987e;font:inherit;padding:5px 13px;cursor:pointer;white-space:nowrap}#tabs button:hover{color:#efe4d0}#tabs button.on{color:#efe4d0;border-color:#d43a26}#tabs button:focus-visible{outline:2px solid #d99a2b;outline-offset:-2px}.nohud #tabs,.nohud #ws,.nohud #act{pointer-events:none}
 #ws button{flex:0 0 auto;width:clamp(42px,5vw,66px);aspect-ratio:1;background:#0e0c0ad0;border:1px solid #3a3026;padding:0;position:relative;cursor:pointer;transition:background .12s}
 #ws button:hover{background:#2a1f16e0}#ws button.on{background:#5c120cdd;border-color:#d43a26}#ws button:focus-visible,#act button:focus-visible,#go:focus-visible{outline:2px solid #d99a2b;outline-offset:1px}
 #ws img{width:100%;height:100%;display:block;pointer-events:none}#ws span{position:absolute;left:4px;top:1px;font-size:10px;color:#9c8d77}
@@ -37,8 +37,9 @@ canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none
 <body>
 <canvas id="c"></canvas><canvas id="lens"></canvas>
 <div class="hud" id="tl"><h1><span>SPECIMEN 13</span><span id="state">ALIVE</span></h1><canvas id="ecg" width="500" height="108"></canvas>
-<div class="lb"><span>Blood</span><span id="bl">5.5 L</span></div><div class="bar"><i id="bb"></i></div><div class="lb"><span>Pain</span></div><div class="bar p"><i id="pb"></i></div></div>
+<div class="lb"><span>Blood</span><span id="bl">5.5 L</span></div><div class="bar"><i id="bb"></i></div><div class="lb"><span>Pain</span></div><div class="bar p"><i id="pb"></i></div><div class="lb"><span>Oxygen</span></div><div class="bar o"><i id="ab"></i></div><ul id="orgs" aria-label="Organs"></ul></div>
 <div class="hud" id="tr"><div id="score">0</div><div id="combo"></div><div id="stats"></div></div>
+<div id="xh" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
 <div class="hud" id="call"></div><div class="hud" id="dead"></div>
 <div class="hud" id="act"></div>
 <div class="hud" id="bar"><div id="wn"></div><div id="wt"></div><div id="tabs"></div><div id="ws"></div></div>

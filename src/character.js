@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { VoxBody, V, BONES, NB, JAW, JAW_HINGE, ADJ, JOINTS, MAT, ragged } from './voxbody.js';
+import { VoxBody, V, BONES, NB, JAW, JAW_HINGE, ADJ, JOINTS, MAT, NM, ragged } from './voxbody.js';
 import { World, Body, Rope } from './physics.js';
+import { ORGANS, OrganMethods } from './organs.js';
 import { fleshMaterial } from './flesh.js';
 
 const V3 = THREE.Vector3, rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
@@ -29,10 +30,10 @@ class Piece {
       s.c.multiplyScalar(1 / s.n); const mass = Math.max(.25, s.n * V * V * V * 1000), vr = Math.max(0, s.sq / s.n - s.c.lengthSq());
       const b = new Body(i, s.c, mass, mass * Math.max(.0018, vr * .7)); b.piece = this; b.count = s.n; b.rad = s.hi.clone().sub(s.lo).length() / 2;
       const B = BONES[i], r = Math.min(B.r * .72, Math.max(.012, (s.t1 - s.t0) / 2)), len = Math.max(0, s.t1 - s.t0 - 2 * r), n = Math.min(4, 1 + Math.ceil(len / (r * 1.7))), tc = s.c.dot(B.dir);
-      for (let k = 0; k < n; k++) { const t = s.t0 + r + (n > 1 ? len * k / (n - 1) : len / 2); b.spheres.push({ c: s.c.clone().addScaledVector(B.dir, t - tc), r }); }
+      if (this.org) b.spheres.push({ c: s.c.clone(), r: Math.max(.011, Math.cbrt(s.n) * V * .5) }); else for (let k = 0; k < n; k++) { const t = s.t0 + r + (n > 1 ? len * k / (n - 1) : len / 2); b.spheres.push({ c: s.c.clone().addScaledVector(B.dir, t - tc), r }); }
       const o = old && (old[i] || old[omap[i]]);
       if (o) { o.toWorld(s.c, b.p); b.q.copy(o.q); o.velAt(b.p, b.v); b.w.copy(o.w); b.age = src === this ? o.age : 0; }
-      bodies[i] = b;
+      if (o) b.ghost = o.ghost; bodies[i] = b;
     });
     this.bodies = bodies; this.joints = [];
     for (let i = 0; i < NB; i++) { // nearest present bone
@@ -50,6 +51,7 @@ class Piece {
   }
   update(ch) {
     for (let i = 0; i < NB; i++) { const b = this.body(i); bodyMat(b, this.bones[i].matrixWorld); }
+    if (this.org) { const k = ch.organPulse(this, ch.G.time); if (k !== 1) { const c = this.body(this.org.def.bone).c0; m1.makeTranslation(c.x, c.y, c.z); m1.scale(new V3(k, k, k)); m2.makeTranslation(-c.x, -c.y, -c.z); m1.multiply(m2); for (let i = 0; i < NB; i++) this.bones[i].matrixWorld.multiply(m1); } this.bones[JAW].matrixWorld.copy(this.bones[0].matrixWorld); return; }
     const h = this.body(4), M = this.bones[JAW].matrixWorld; bodyMat(h, M);
     m1.makeTranslation(JAW_HINGE.x, JAW_HINGE.y, JAW_HINGE.z); M.multiply(m1); m1.makeRotationX(ch.jaw); M.multiply(m1); m1.makeTranslation(-JAW_HINGE.x, -JAW_HINGE.y, -JAW_HINGE.z); M.multiply(m1);
   }
@@ -58,7 +60,7 @@ class Piece {
 export class Character {
   constructor(G) {
     this.G = G; this.vox = new VoxBody(); this.world = new World(); this.mat = fleshMaterial(); this.root = new THREE.Group(); G.scene.add(this.root);
-    this.pieces = new Map(); this.em = []; this.runners = []; this.att = []; this.acid = []; this.guts = []; this.fires = []; this.jaw = 0; this.matTotal = [0, 0, 0, 0, 0, 0, 0, 0];
+    this.pieces = new Map(); this.em = []; this.runners = []; this.att = []; this.acid = []; this.guts = []; this.fires = []; this.jaw = 0; this.matTotal = new Array(NM).fill(0);
     this.world.onImpact = (b, p, v) => { if (b.mass > 1) G.audio.thud(Math.min(1, v / 7)); if (v > 2.5) { G.fx.spray(p, a1.set(0, 1, 0), 4, 1.5); if (b.piece && v > 4) this.vox.paint(b.toRest(p, a2), .06, 'bruise', 70); } };
     this.makeParts(); this.reset();
   }
@@ -73,6 +75,7 @@ export class Character {
     };
     this.eyeGeo = new THREE.SphereGeometry(.0145, 28, 20); this.eyeMat = eyeM;
     this.lidGeo = new THREE.SphereGeometry(.0162, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+    const tg = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), new THREE.MeshPhysicalMaterial({ color: 0x7a2c2c, roughness: .3, clearcoat: .9, clearcoatRoughness: .2 })); tg.scale.set(.0165, .0055, .026); tg.position.set(0, 1.6115, .056); this.tongue = new THREE.Group(); this.tongue.add(tg);
     const tooth = new THREE.MeshPhysicalMaterial({ color: 0xcfc2a0, roughness: .25, clearcoat: .6 });
     const teeth = (n, r, y, dz) => { const g = new THREE.Group(); for (let i = 0; i < n; i++) { const t = (i / (n - 1) - .5) * 1.9, m = new THREE.Mesh(new THREE.BoxGeometry(.0056, .0085, .004), tooth); m.position.set(Math.sin(t) * r, y, dz + Math.cos(t) * r * 1.1); m.rotation.y = t; g.add(m); } return g; };
     this.teethU = teeth(9, .022, 1.6185, .05); this.teethL = teeth(8, .02, 1.611, .05);
@@ -92,34 +95,35 @@ export class Character {
     for (const p of this.pieces.values()) this.dropMeshes(p);
     for (const a of this.att) if (a.obj) this.root.remove(a.obj);
     for (const g of this.guts) { this.root.remove(g.mesh); g.mesh.geometry.dispose(); }
-    Object.assign(this, { em: [], runners: [], att: [], acid: [], guts: [], fires: [], recent: [], binds: [], shatT: -1 }); this.pieces.clear();
-    Object.assign(this, { blood: 5.5, pain: 0, alive: true, deathMsg: null, shock: 0, lostMat: [0, 0, 0, 0, 0, 0, 0, 0], gutN: 0, flinch: 0, mouth: 0, hurtT: -9, blink: 0, stun: 0, conscious: 1, cause: '', hang: true, fireT: 0 });
+    Object.assign(this, { em: [], runners: [], att: [], acid: [], guts: [], fires: [], recent: [], binds: [], shatT: -1, lastHit: null, cuts: [] }); this.pieces.clear();
+    Object.assign(this, { blood: 5.5, pain: 0, alive: true, deathMsg: null, shock: 0, lostMat: new Array(NM).fill(0), air: 1, opened: false, orgDirty: false, oh: {}, ohT: 0, gutN: 0, flinch: 0, mouth: 0, hurtT: -9, blink: 0, stun: 0, conscious: 1, cause: '', hang: true, fireT: 0 });
     const w = this.world; w.bodies = []; w.joints = []; w.ropes = []; w.springs = []; w.tethers = []; this.grab = null;
     const p = new Piece(this, 1); p.vox = this.vox.fresh(); this.pieces.set(1, p); p.build(null);
-    if (!this.matTotal[1]) for (const i of p.vox) this.matTotal[this.vox.mat[i]]++;
+    if (!this.matTotal[1]) { for (const i of p.vox) this.matTotal[this.vox.mat[i]]++; for (const o of ORGANS) this.matTotal[o.mat] += this.vox.organVox[o.i].length; }
+    for (const d of ORGANS) { const v = this.vox.organVox[d.i]; if (v.length < 12) continue; d.total = v.length; const q = new Piece(this, d.label); q.org = { def: d, in: true, host: 1, main: true, age: 0, vis: true }; q.vox = v; this.pieces.set(d.label, q); q.build(null); }
     for (const b of p.bodies) b.p.y += .2;
     for (const s of [1, -1]) {
       const g = new THREE.Group(), e = new THREE.Mesh(this.eyeGeo, this.eyeMat); g.add(e);
       const up = new THREE.Mesh(this.lidGeo, this.lidMat), lo = new THREE.Mesh(this.lidGeo, this.lidMat); lo.rotation.x = Math.PI; g.add(up, lo); g.userData = { e, up, lo };
       const rest = new V3(s * .033, 1.6745, .0695); this.attach({ obj: g, rest, r: .022, restM: new THREE.Matrix4().makeTranslation(rest.x, rest.y, rest.z), eye: s, bone: 4, lost: (a, w2) => { this.G.fx.eyeball(w2); this.G.fx.spray(w2, a1.set(0, .4, 1), 14, 2); } });
     }
-    for (const [g, jaw] of [[this.teethU, 0], [this.teethL, 1]]) this.attach({ obj: g.clone(), rest: new V3(0, jaw ? 1.6 : 1.632, .066), r: .02, restM: new THREE.Matrix4(), jaw, bone: 4, lost: (a, w2) => this.G.fx.teeth(w2) });
+    for (const [g, jaw] of [[this.teethU, 0], [this.teethL, 1], [this.tongue, 1]]) this.attach({ obj: g.clone(), rest: new V3(0, jaw ? 1.6 : 1.632, .066), r: .02, restM: new THREE.Matrix4(), jaw, bone: 4, lost: (a, w2) => g === this.tongue ? this.G.fx.gib(w2, new V3(0, .6, .8), new V3(.013, .006, .022), [.45, .12, .12]) : this.G.fx.teeth(w2) });
     for (const c of this.chains) {
       const r = c.rope = new Rope(16, 2.1, c.anchor, p.body(c.s > 0 ? 6 : 9).toWorld(c.rest, new V3())); r.fix0 = (o) => o.copy(c.anchor); r.damp = 3; r.it = 6; w.ropes.push(r);
       c.len = 1.9; c.tether = { body: null, rest: c.rest, anchor: c.anchor, len: 2.2, tension: 0 }; w.tethers.push(c.tether); c.on = true; c.want = 2.2;
     }
     this.rewire(); this.processDirty(1e9);
   }
-  attach(a) { a.matrix = null; if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); this.resolve(a); return a; }
+  attach(a) { a.matrix = null; if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
   resolve(a) {
-    const i = this.vox.nearSolid(a.rest, a.r || .02); if (i < 0) { a.label = 0; return false; }
+    const i = this.vox.nearSolid(a.rest, a.r || .02, 0, !(a.label >= 200)); if (i < 0) { a.label = 0; return false; }
     a.label = this.vox.label[i]; if (a.bone === undefined || a.eye === undefined && a.jaw === undefined) a.bone = this.vox.owner[i]; return this.pieces.has(a.label);
   }
   bodyOf(a) { const p = this.pieces.get(a.label); return p ? p.body(a.bone) : null; }
   worldOf(a, out = new V3()) { const b = this.bodyOf(a); return b ? b.toWorld(a.rest, out) : null; }
   // refresh world lists and re-resolve everything that hangs on the body
   rewire() {
-    const w = this.world; w.bodies = []; w.joints = []; for (const p of this.pieces.values()) { for (const b of p.bodies) if (b) w.bodies.push(b); w.joints.push(...p.joints); }
+    const w = this.world; w.bodies = []; w.joints = []; for (const p of this.pieces.values()) { if (p.org?.in) continue; for (const b of p.bodies) if (b) w.bodies.push(b); w.joints.push(...p.joints); }
     this.att = this.att.filter((a) => { if (this.resolve(a)) return true; if (a.obj) { this.root.remove(a.obj); if (a.lost) a.lost(a, a.lastW || new V3(0, 1, 0)); } return false; });
     for (const L of ['em', 'runners', 'acid', 'fires']) this[L] = this[L].filter((e) => this.resolve(e));
     for (const c of this.chains) {
@@ -142,13 +146,13 @@ export class Character {
   unbind(b) { this.binds = this.binds.filter((x) => x !== b); this.world.springs = this.world.springs.filter((s) => s !== b.spring); b.dead = true; }
   // every rigid body as a damage target restricted to its own flesh
   targets() { const out = []; for (const piece of this.pieces.values()) for (const body of piece.bodies) if (body) { const owners = []; for (let i = 0; i < NB; i++) if (piece.map[i] === body.bone) owners.push(i); out.push({ piece, body, bone: body.bone, own: body.bone, owners }); } return out; }
-  bite(t, pw, r, dir, o = {}) { const c = t.body.toRest(pw, new V3()); t.rdir = t.body.dirToRest(dir, new V3()); return this.sphere(t, c, r, { owners: t.owners, rag: .5, ...o }).n; }
+  bite(t, pw, r, dir, o = {}) { const c = t.body.toRest(pw, new V3()); t.rdir = t.body.dirToRest(dir, new V3()); return this.sphere(t, c, r, { noOrg: 1, owners: t.owners, rag: .5, ...o }).n; }
   cutAll(c, w, d, hw, hd, ht, o = {}) {
     const n = new V3().crossVectors(w, d).normalize(), q = new V3(); let tot = 0;
     for (const t of this.targets()) {
       q.copy(t.body.p).sub(c); const A = q.dot(w), B = q.dot(d), D = q.dot(n), R = t.body.rad; if (Math.abs(D) > R || Math.abs(A) > hw + R || Math.abs(B) > hd + R) continue;
       const near = t.body.p.clone().addScaledVector(n, -D), rc = t.body.toRest(near, new V3()), C = t.body.toRest(c, new V3()), W = t.body.dirToRest(w, new V3()), E = t.body.dirToRest(d, new V3()), N = t.body.dirToRest(n, new V3()); t.rdir = E;
-      const st = this.damage(t, (x, y, z) => { x -= C.x; y -= C.y; z -= C.z; return Math.max(Math.abs(x * W.x + y * W.y + z * W.z) - hw, Math.abs(x * E.x + y * E.y + z * E.z) - hd, Math.abs(x * N.x + y * N.y + z * N.z) - ht); }, rc, Math.min(R, .32), { owners: t.owners, bleed: .9, ...o }); tot += st.n;
+      const st = this.damage(t, (x, y, z) => { x -= C.x; y -= C.y; z -= C.z; return Math.max(Math.abs(x * W.x + y * W.y + z * W.z) - hw, Math.abs(x * E.x + y * E.y + z * E.z) - hd, Math.abs(x * N.x + y * N.y + z * N.z) - ht); }, rc, Math.min(R, .32), { noOrg: 1, owners: t.owners, bleed: .9, ...o }); tot += st.n;
     }
     return tot;
   }
@@ -157,13 +161,13 @@ export class Character {
     for (const t of this.targets()) {
       q.copy(t.body.p).sub(p); const k = q.dot(d); if (k < -t.body.rad || k > len + t.body.rad) continue; const near = p.clone().addScaledVector(d, k), R = t.body.rad; if (near.distanceTo(t.body.p) > R + r) continue;
       const rc = t.body.toRest(near, new V3()), P = t.body.toRest(p, new V3()), E = t.body.dirToRest(d, new V3()); t.rdir = E;
-      const st = this.damage(t, (x, y, z) => { const h = (x - P.x) * E.x + (y - P.y) * E.y + (z - P.z) * E.z; return Math.max(-h, h - len, Math.hypot(x - P.x - E.x * h, y - P.y - E.y * h, z - P.z - E.z * h) - r * (1 + .2 * ragged(x, y, z))); }, rc, Math.min(R, .32), { owners: t.owners, ...o }); tot += st.n; if (st.n && o.push) t.body.impulse(near, a1.copy(d).multiplyScalar(o.push * Math.min(1, t.body.mass / 3)));
+      const st = this.damage(t, (x, y, z) => { const h = (x - P.x) * E.x + (y - P.y) * E.y + (z - P.z) * E.z; return Math.max(-h, h - len, Math.hypot(x - P.x - E.x * h, y - P.y - E.y * h, z - P.z - E.z * h) - r * (1 + .2 * ragged(x, y, z))); }, rc, Math.min(R, .32), { noOrg: 1, owners: t.owners, ...o }); tot += st.n; if (st.n && o.push) t.body.impulse(near, a1.copy(d).multiplyScalar(o.push * Math.min(1, t.body.mass / 3)));
     }
     return tot;
   }
   revive() {
     const h = this.head(); this.blood = 5.5; this.em = []; this.pain = 1; this.flinch = 1; if (this.alive) return true;
-    const L = this.lostMat, T = this.matTotal; if (!h || !(h.bodies[2]?.count > 9000) || L[MAT.BRAIN] > T[MAT.BRAIN] * .22 || L[MAT.HEART] > T[MAT.HEART] * .3) return false; this.alive = true; return true;
+    const L = this.lostMat, T = this.matTotal; if (!h || !(h.bodies[2]?.count > 9000) || ['brain', 'heart'].some((id) => this.organHealth(ORGANS.find((d) => d.id === id)) < .6) || L[MAT.BRAIN] > T[MAT.BRAIN] * .4 || L[MAT.HEART] > T[MAT.HEART] * .42) return false; this.air = 1; this.alive = true; return true;
   }
   release() { if (this.grab) { this.world.springs = this.world.springs.filter((s) => s !== this.grab.spring); this.grab = null; } }
 
@@ -191,23 +195,29 @@ export class Character {
   // ---------- damage primitives (h needs piece, rest, bone, body, rdir)
   own(h) { return [...new Set(ADJ[h.own ?? h.bone].concat(ADJ[h.bone]))]; }
   damage(h, tool, c, r, o = {}) {
-    const st = this.vox.carve(tool, c, r, { label: h.piece.label, owners: o.owners === undefined ? this.own(h) : o.owners, ...o }); h.piece.lost += st.n;
+    const st = this.vox.carve(tool, c, r, { label: h.piece.label, owners: o.owners === undefined ? this.own(h) : o.owners, ...o, clip: h.piece.org || o.noOrg ? h.body : null }); h.piece.lost += st.n;
+    if (!h.piece.org && o.noOrg && st.n && (h.own ?? h.bone) <= 4) this.opened = this.orgDirty = true;
+    if (!h.piece.org && !o.noOrg) { // the same tool also bites into whatever organs lie in its path
+      if (st.n && (h.own ?? h.bone) <= 4) { this.opened = true; this.orgDirty = true; } const L = h.piece.label;
+      for (const q of this.pieces.values()) { if (!q.org?.in || q.org.host !== L) continue; const B = q.body(q.org.def.bone); if (B.c0.distanceTo(c) > r + B.rad + .01) continue; const t = this.vox.carve(tool, c, r, { label: q.label, clip: B, blood: o.blood, burn: o.burn, paint: o.paint }); if (!t.n) continue; q.lost += t.n; q.check = true; this.orgDirty = this.opened = true; const s = st.n + t.n; st.c.multiplyScalar(st.n / s).addScaledVector(t.c, t.n / s); st.n = s; t.mats.forEach((v, k) => st.mats[k] += v); }
+    }
     if (st.n && !o.noShatter && this.G.time - this.shatT > .05) { // frozen flesh is brittle
       const i = this.vox.nearSolid(c, Math.max(.03, Math.min(r, .05))); if (i >= 0 && this.vox.frost[i] > 105) { this.shatT = this.G.time; this.G.fx.ice = true; this.sphere(h, st.c.clone(), Math.min(.085, r * .6 + .045), { owners: o.owners, noShatter: 1, rag: .8, bleed: 0, blood: 0, gore: .9, spd: 3.5, cauterize: true }); this.G.fx.ice = false; this.G.audio.shatter(); }
     }
+    if (st.n && !h.piece.org) this.lastHit = { t: this.G.time, p: o.blast || h.body.toWorld(st.c, new V3()), dir: h.rdir.clone().applyQuaternion(h.body.q), spd: o.spd ?? 2, blast: !!o.blast };
     if (st.n) {
       h.piece.check = true; if (this.recent.length > 40) this.recent.shift(); this.recent.push({ c: st.c.clone(), t: this.G.time, cau: o.cauterize });
-      for (let i = 0; i < 8; i++) this.lostMat[i] += st.mats[i];
+      for (let i = 0; i < NM; i++) this.lostMat[i] += st.mats[i];
       const w = h.body.toWorld(st.c, new V3()), q = o.gore ?? 1;
       if (q > 0) {
         const n = Math.min(26, Math.ceil(st.n * .05 * q)); this.G.fx.gibs(w, o.fling || a1.copy(h.rdir).applyQuaternion(h.body.q).multiplyScalar(-1), n, st.mats, o.spd ?? 2.5);
         this.G.fx.spray(w, o.sprayDir || a1.copy(h.rdir).applyQuaternion(h.body.q).multiplyScalar(-1), Math.min(70, 4 + st.n * .12 * q), o.spd ?? 2.4);
       }
       this.G.score(st.n * .3 * (1 + st.bone / st.n));
-      if (st.mats[MAT.GUTS] > 0) { this.gutN += st.mats[MAT.GUTS]; this.maybeGuts(h, st.c); }
+      if (st.mats[MAT.GUTS] > 0 && this.organ('gut')?.org.host === h.piece.label) { this.gutN += st.mats[MAT.GUTS]; this.maybeGuts(h, st.c); }
       if (!o.cauterize) {
         const br = o.bleed ?? Math.min(1, st.n / 160); this.bleed(h, c, br, Math.min(.05, r));
-        if (st.n > 500) for (let k = 0; k < 4; k++) this.bleed(h, a5v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(r * .85).add(c).clone(), Math.max(.6, br), .06);
+        if (st.n > 500 && !h.piece.org) for (let k = 0; k < 4; k++) this.bleed(h, a5v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(r * .85).add(c).clone(), Math.max(.6, br), .06);
       }
       this.hurt(Math.min(.5, st.n / 900 + .02), h);
     }
@@ -231,7 +241,7 @@ export class Character {
       if (dist < r + b.rad) {
         const c = b.toRest(p, new V3()), dir = a1.copy(b.p).sub(p).normalize(), owners = []; for (let i = 0; i < NB; i++) if (pc.map[i] === b.bone) owners.push(i);
         const h = { piece: pc, body: b, bone: b.bone, own: b.bone, rdir: b.dirToRest(dir, new V3()) };
-        tot += this.sphere(h, c, r, { owners, rag: .45, bone: .75, spd: 5, sprayDir: dir.clone(), fling: dir.clone(), paint: .05, ...o }).n;
+        tot += this.sphere(h, c, r, { blast: p, noOrg: 1, owners, rag: .45, bone: .75, spd: 5, sprayDir: dir.clone(), fling: dir.clone(), paint: .05, ...o }).n;
       }
       const imp = o.impulse; if (imp && dist < r * 5) { const f = imp * (1 - dist / (r * 5)) * Math.min(1, b.mass / 4); b.impulse(a2.copy(b.p).add(a3.set(rnd(-.05, .05), rnd(-.05, .05), rnd(-.05, .05))), a4.copy(b.p).sub(p).normalize().add(a3.set(0, .4, 0)).multiplyScalar(f)); }
     }
@@ -256,13 +266,13 @@ export class Character {
   maybeGuts(h, c) {
     const lim = [60, 420, 1100]; if (this.guts.length >= 3 || this.gutN < lim[this.guts.length]) return;
     const n = 34, len = rnd(.8, 1.25), rest = new V3(rnd(-.03, .03), 1.06 + rnd(-.03, .05), .02), a = { rest, r: .06 }; if (!this.resolve(a)) return;
-    const w0 = this.worldOf(a), w1 = h.body.toWorld(c, new V3()), out = w1.clone().sub(w0).normalize(); const rope = new Rope(n, len, w0, w1.clone().addScaledVector(out, .1)); rope.r = .015; rope.damp = 4; rope.it = 4; rope.fix0 = (o) => { const b = a && this.bodyOf(a); if (b) b.toWorld(a.rest, o); };
-    rope.v.forEach((v, i) => v.copy(out).multiplyScalar(i / n * 1.2).add(a1.set(rnd(-.4, .4), rnd(-.2, .4), rnd(-.4, .4)))); this.world.ropes.push(rope);
+    const w0 = this.worldOf(a), w1 = h.body.toWorld(c, new V3()), out = w1.clone().sub(w0).normalize(); const rope = new Rope(n, len, w0, w1.clone().addScaledVector(out, .1)); rope.r = .015; rope.damp = 4; rope.it = 4; 
+    rope.v.forEach((v, i) => v.copy(out).multiplyScalar(.9 + Math.random() * .5).add(a1.set(rnd(-.4, .4), rnd(-.2, .4), rnd(-.4, .4)))); this.world.ropes.push(rope);
     const R = 8, K = 80, geo = new THREE.BufferGeometry(), idx = [], uv = new Float32Array((K + 1) * (R + 1) * 2);
     for (let i = 0; i <= K; i++) for (let j = 0; j <= R; j++) { uv[(i * (R + 1) + j) * 2] = i / K; uv[(i * (R + 1) + j) * 2 + 1] = j / R; if (i < K && j < R) { const q = i * (R + 1) + j; idx.push(q, q + 1, q + R + 1, q + 1, q + R + 2, q + R + 1); } }
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((K + 1) * (R + 1) * 3), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((K + 1) * (R + 1) * 3), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
     const mesh = new THREE.Mesh(geo, this.gutMat); mesh.frustumCulled = false; mesh.castShadow = true; this.root.add(mesh);
-    this.guts.push({ rope, mesh, a, R, K, seed: rnd(9) }); this.G.audio.squish(1); this.G.callout('DISEMBOWELED', 400);
+    this.guts.push({ rope, mesh, a: null, born: this.G.time, R, K, seed: rnd(9) }); this.G.audio.squish(1); this.G.callout('DISEMBOWELED', 400);
   }
   updateGuts() {
     for (const g of this.guts) {
@@ -272,32 +282,36 @@ export class Character {
         const rr = (.0125 + .003 * Math.sin(t * 95 + g.seed) + .0015 * Math.sin(t * 41)) * Math.min(1, 12 * (1 - t) + .25);
         for (let j = 0; j <= R; j++) { const th = j / R * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), k = i * (R + 1) + j, nx = up.x * c + a3.x * s, ny = up.y * c + a3.y * s, nz = up.z * c + a3.z * s; N.setXYZ(k, nx, ny, nz); P.setXYZ(k, a1.x + nx * rr, Math.max(.004, a1.y + ny * rr), a1.z + nz * rr); }
       }
-      P.needsUpdate = N.needsUpdate = true; if (Math.random() < .25) this.G.fx.drip(rope.p[rope.n - 1 - (Math.random() * 6 | 0)]);
+      P.needsUpdate = N.needsUpdate = true; if (this.G.time - g.born < 8 && Math.random() < .25) this.G.fx.drip(rope.p[rope.n - 1 - (Math.random() * 6 | 0)]);
     }
   }
   // ---------- splitting
   dropMeshes(p) { for (const m of p.meshes.values()) { this.root.remove(m); m.geometry.dispose(); } p.meshes.clear(); }
-  removePiece(p) { this.dropMeshes(p); this.pieces.delete(p.label); for (const i of p.vox) if (this.vox.label[i] === p.label) { this.vox.sdf[i] = Math.max(.001, this.vox.sdf[i]); this.vox.label[i] = 0; } this.vox.dirtyVox(p.vox); }
+  removePiece(p) { this.dropMeshes(p); if (p.org) { this.lostOrgan(p.org); this.orgDirty = true; } this.pieces.delete(p.label); for (const i of p.vox) if (this.vox.label[i] === p.label) { this.vox.sdf[i] = Math.max(.001, this.vox.sdf[i]); this.vox.label[i] = 0; } this.vox.dirtyVox(p.vox); }
   checkSplits() {
+    let rw = false;
     for (const p of [...this.pieces.values()]) {
       if (!p.check || this.G.time < p.next) continue; p.check = false; p.next = this.G.time + .08;
       const had = p.bodies.map((b) => !!b), comps = this.vox.components(p.vox, p.label); let changed = false;
-      if (!comps) { if (p.lost > p.vox.length * .06 || p.rebuild) { p.rebuild = false; p.lost = 0; p.vox = p.vox.filter((i) => this.vox.label[i] === p.label); if (p.vox.length < MINV) { this.removePiece(p); this.vital(); } else p.build(p); this.rewire(); } continue; }
-      const min = this.pieces.size > 34 ? 900 : MINV;
-      const gib = (c) => { const i = c[0], w = p.body(this.vox.owner[i]).toWorld(this.vox.posOf(i, a1), new V3()), m = [0, 0, 0, 0, 0, 0, 0, 0]; for (const k of c) { m[this.vox.mat[k]]++; this.vox.sdf[k] = .001; this.vox.label[k] = 0; } this.vox.dirtyVox(c); this.G.fx.gibs(w, a2.set(0, .5, .5), Math.min(10, 1 + c.length / 12 | 0), m, 1.4); };
-      if (!comps.length || comps[0].length < MINV) { comps.forEach(gib); p.vox = []; this.removePiece(p); this.rewire(); this.vital(); continue; }
+      if (!comps) { if (p.lost > p.vox.length * .06 || p.rebuild) { p.rebuild = false; p.lost = 0; p.vox = p.vox.filter((i) => this.vox.label[i] === p.label); if (p.vox.length < (p.org ? 12 : MINV)) { this.removePiece(p); this.vital(); } else p.build(p); rw = true; } continue; }
+      const min = this.pieces.size > 52 ? 900 : p.org ? 45 : MINV;
+      const gib = (c) => { const i = c[0], w = p.body(this.vox.owner[i]).toWorld(this.vox.posOf(i, a1), new V3()), m = new Array(NM).fill(0); for (const k of c) { m[this.vox.mat[k]]++; this.vox.sdf[k] = .001; this.vox.label[k] = 0; } this.vox.dirtyVox(c); this.G.fx.gibs(w, a2.set(0, .5, .5), Math.min(10, 1 + c.length / 12 | 0), m, 1.4); };
+      if (!comps.length || comps[0].length < (p.org ? 12 : MINV)) { comps.forEach(gib); p.vox = []; this.removePiece(p); rw = true; this.vital(); continue; }
       const src = { bodies: p.bodies.slice(), map: p.map.slice() }, fresh = [];
       comps.slice(1).forEach((c) => {
-        let L = 2; while (this.pieces.has(L)) L++; if (c.length < min || L > 250) { gib(c); changed = true; return; }
-        const n = new Piece(this, L); n.vox = c; n.broken = new Set(p.broken); for (const i of c) this.vox.label[i] = L; this.vox.dirtyVox(c); n.build(src); this.pieces.set(L, n); fresh.push(n); changed = true;
+        let L = p.org ? 200 + ORGANS.length : 2; while (this.pieces.has(L)) L++; if (c.length < min || L >= (p.org ? 254 : 199)) { gib(c); changed = true; return; }
+        const n = new Piece(this, L); n.vox = c; if (p.org) n.org = { ...p.org, off: null, main: false }; n.broken = new Set(p.broken); for (const i of c) this.vox.label[i] = L; this.vox.dirtyVox(c); n.build(src); this.pieces.set(L, n); fresh.push(n); changed = true;
       });
       p.vox = comps[0];
-      if (changed || p.rebuild || p.lost > p.vox.length * .06) { p.lost = 0; p.rebuild = false; p.build(fresh.length ? src : p); this.rewire(); }
-      if (fresh.length) { this.flush = true; fresh.forEach((n) => this.onSplit(p, n)); }
+      if (changed || p.rebuild || p.lost > p.vox.length * .06) { p.lost = 0; p.rebuild = false; p.build(fresh.length ? src : p); rw = true; }
+      if (fresh.length) { if (!p.org) { this.opened = true; this.rehost(); fresh.forEach((n) => this.sever(p, n)); } this.flush = true; fresh.forEach((n) => this.onSplit(p, n)); }
+      if (p.org && (changed || p.lost)) { this.orgDirty = true; }
       if (changed) this.vital();
     }
+    if (rw) this.rewire();
   }
   onSplit(p, n) {
+    this.orgDirty = true; if (n.org) { this.opened = true; if (n.org.in) for (const q of [p, n]) { this.sideHost(q); delete q.org.fall; } for (const u of this.cuts) if (u.top && this.G.time - u.t < .6) this.dropOrgans(u, -1, (l) => u[u.top].has(l)); this.G.audio.squish(.6); return; }
     const G = this.G, has = (q, b) => !!q.bodies[b] && (b !== 2 || q.bodies[2].count > 9000);
     const rec = this.recent.filter((r) => G.time - r.t < .5);
     for (const r of rec.slice(-3)) for (const q of [p, n]) { // stump fountains
@@ -316,7 +330,8 @@ export class Character {
   }
   vital() {
     const h = this.head(), L = this.lostMat, T = this.matTotal; if (!h) return this.kill('HEAD DESTROYED');
-    if (!(h.bodies[2]?.count > 9000)) return this.kill('DECAPITATION'); if (L[MAT.BRAIN] > T[MAT.BRAIN] * .22) return this.kill('BRAIN DESTROYED'); if (L[MAT.HEART] > T[MAT.HEART] * .3) return this.kill('HEART DESTROYED');
+    if (!(h.bodies[2]?.count > 9000)) return this.kill('DECAPITATION'); for (const [id, lim] of [['brain', .68], ['heart', .74]]) { const d = ORGANS.find((x) => x.id === id), q = this.organ(id), v = this.organHealth(d); if (v > lim) continue; const n = id.toUpperCase(); if (!q || (q.org.in && q.org.host === h.label) || q.vox.length < d.total * .5) { return this.kill(n + ' DESTROYED'); } return this.kill(n + (q.org.in ? ' LOST' : q.org.way ? ' FELL OUT' : q.org.shot ? ' BLOWN OUT' : ' RIPPED OUT')); }
+    if (L[MAT.BRAIN] > T[MAT.BRAIN] * .4) return this.kill('BRAIN DESTROYED'); if (L[MAT.HEART] > T[MAT.HEART] * .42) return this.kill('HEART DESTROYED');
   }
   breakBone(h) { const J = h.piece.joints.filter((j) => j.bone === h.bone || j.a === h.body); if (!J.length) return; const j = J[Math.random() * J.length | 0]; if (!j.broken) { j.broken = true; h.piece.broken.add(j.bone); this.G.audio.crack(); this.G.callout('BONE BROKEN', 120); this.G.stats.bones++; } }
   // ---------- meshes
@@ -327,8 +342,9 @@ export class Character {
       for (const p of this.pieces.values()) if (!out.has(p.label) && p.meshes.has(ci)) { const m = p.meshes.get(ci); this.root.remove(m); m.geometry.dispose(); p.meshes.delete(ci); }
       for (const [lab, b] of out) {
         const p = this.pieces.get(lab); if (!p) continue; const g = new THREE.BufferGeometry(), f = (n, a, k) => g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(a), k));
-        f('position', b.pos, 3); f('normal', b.nor, 3); f('aData', b.data, 2); f('aPaint', b.paint, 4); f('aInner', b.inner, 3); f('skinWeight', b.sw, 4); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(b.si), 4)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.ind), 1));
+        f('position', b.pos, 3); f('normal', b.nor, 3); f('aData', b.data, 2); f('aPaint', b.paint, 4); f('aInner', b.inner, 3); f('aOrg', b.org, 1); f('skinWeight', b.sw, 4); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(b.si), 4)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.ind), 1));
         let m = p.meshes.get(ci); if (m) { m.geometry.dispose(); m.geometry = g; } else { m = new THREE.SkinnedMesh(g, this.mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.bind(p.skeleton, new THREE.Matrix4()); p.meshes.set(ci, m); this.root.add(m); }
+        if (p.org) m.visible = p.org.vis = this.opened || !p.org.in;
       }
       if (performance.now() - t0 > ms) break;
     }
@@ -339,7 +355,7 @@ export class Character {
     this.checkSplits();
     const hp = this.head();
     if (this.alive) {
-      this.blood = Math.min(5.5, this.blood + dt * .006); this.pain = Math.max(0, this.pain - dt * .07); this.conscious = THREE.MathUtils.clamp((this.blood - 2.2) / 1.6, 0, 1);
+      this.blood = Math.min(5.5, this.blood + dt * .006); this.pain = Math.max(0, this.pain - dt * .07); this.conscious = THREE.MathUtils.clamp((this.blood - 2.2) / 1.6, 0, 1) * Math.min(1, this.air * 1.8);
       if (this.blood < 2.1) this.kill('BLED OUT'); this.vital();
     } else { this.pain = Math.max(0, this.pain - dt * .5); this.conscious = 0; }
     this.flinch = Math.max(0, this.flinch - dt * 1.6); this.shock = Math.max(0, this.shock - dt * 1.5); this.mouth = Math.max(0, this.mouth - dt * 1.1);
@@ -355,7 +371,7 @@ export class Character {
       }
     }
     for (const c of this.chains) if (c.on && c.tether.len > c.want) c.tether.len = Math.max(c.want, c.tether.len - dt * .9);
-    if (dt > 0) this.world.step(dt, 10);
+    if (dt > 0) this.world.step(dt, 10); this.updateOrgans(dt, t);
     for (const p of this.pieces.values()) p.update(this);
     // emitters
     for (const e of this.em) {
@@ -367,6 +383,7 @@ export class Character {
       if (Math.random() < dt * 3 * k) this.run(e.rest, e.label, 2 + rnd(5));
     }
     this.em = this.em.filter((e) => e.life > 0);
+    // (organs are posed in updateOrgans)
     // blood running down the skin
     for (const r of this.runners) {
       r.life -= dt; const p = this.pieces.get(r.label); if (!p) { r.life = -1; continue; } r.acc += dt * r.sp; if (r.acc < .003) continue; const n = Math.min(4, r.acc / .003 | 0); r.acc = 0;
@@ -414,3 +431,5 @@ export class Character {
   }
 }
 const a5 = new THREE.Color(), a5v = new V3(), e1 = new THREE.Euler(), q2 = new THREE.Quaternion();
+
+Object.assign(Character.prototype, OrganMethods);
