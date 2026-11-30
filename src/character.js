@@ -95,6 +95,7 @@ export class Character {
     this.gutMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float gg=sin(vUv2.x*170.)*.5+.5; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.02,.02),.15+.35*gg*abs(sin(vUv2.x*37.+vUv2.y*6.)));').replace('#include <common>', '#include <common>\nvarying vec2 vUv2;'); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUv2=uv;'); };
   }
   reset() {
+    this.G.voice?.reset(); this.G.src = null;
     for (const p of this.pieces.values()) this.dropMeshes(p);
     for (const a of this.att) if (a.obj) this.root.remove(a.obj);
     for (const g of this.guts) { this.root.remove(g.mesh); g.mesh.geometry.dispose(); }
@@ -118,7 +119,7 @@ export class Character {
     if (this.vox.sex === 'f') this.makePonytail();
     this.rewire(); this.processDirty(1e9);
   }
-  attach(a) { a.matrix = null; if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
+  attach(a) { a.matrix = null; a.src = this.G.src || (a.tick ? this.G.w?.cur : null); if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
   resolve(a) {
     const i = this.vox.nearSolid(a.rest, a.r || .02, 0, !(a.label >= 200)); if (i < 0) { a.label = 0; return false; }
     a.label = this.vox.label[i]; if (a.bone === undefined || a.eye === undefined && a.jaw === undefined) a.bone = this.vox.owner[i]; return this.pieces.has(a.label);
@@ -261,16 +262,18 @@ export class Character {
     for (let k = 0; k < 1 + rate * 3; k++) this.run(pos, h.piece.label, 2 + rnd(5));
   }
   run(rest, label, life) { if (this.runners.length > 90) this.runners.shift(); this.runners.push({ rest: rest.clone().add(a1.set(rnd(-.008, .008), rnd(-.005, .005), rnd(-.008, .008))), r: .02, label, bone: 2, life, sp: rnd(.02, .09), w: rnd(.006, .0105), acc: 0 }); }
+  // speak about whatever is doing the hurting; false if no line is playing
+  say(w) { const G = this.G, V = G.voice; if (!V || !this.alive || this.conscious < .25 || !this.hasMouth() || (this.oh.trachea ?? 1) < .3) return false; return V.say(w || G.src || G.w?.cur); }
   hurt(a, h) {
     if (!this.alive) return; this.pain = Math.min(1, this.pain + a * .8); this.flinch = Math.min(1, this.flinch + a * 2 + .15); this.G.score(a * 60);
-    if (this.G.time - this.hurtT > .45 - Math.min(.3, a)) { this.hurtT = this.G.time; this.mouth = Math.min(1, .35 + a * 2 + this.pain * .5); if (this.conscious > .25 && this.hasMouth()) this.G.audio.voice(Math.min(1, a * 1.6 + this.pain * .4)); }
+    if (this.G.time - this.hurtT > .45 - Math.min(.3, a)) { this.hurtT = this.G.time; this.mouth = Math.min(1, .35 + a * 2 + this.pain * .5); if (this.conscious > .25 && this.hasMouth() && !this.say() && !this.G.voice?.soon) this.G.audio.voice(Math.min(1, a * 1.6 + this.pain * .4)); }
   }
   head() { let r = null; for (const p of this.pieces.values()) if (p.bodies[4] && (!r || p.bodies[4].count > r.bodies[4].count)) r = p; return r; }
   hasMouth() { return this.att.some((a) => a.jaw === 1); }
   // a projectile through the brain of the living head ends it at once, and adrenaline cannot undo it
   headshot(q) { const hp = this.head(); if (!q.org.in || !hp || q.org.host !== hp.label) return; this.brainDead = true; this.kill('HEADSHOT'); }
   brainInPath(h, len) { const p = h.rest.clone(), vb = this.vox; for (let t = 0; t < len; t += .004) { p.addScaledVector(h.rdir, .004); const i = vb.vox(p); if (i < 0 || vb.sdf[i] >= 0) continue; const q = this.pieces.get(vb.label[i]); if (q?.org?.def.id === 'brain') { this.headshot(q); return; } } }
-  kill(msg) { if (!this.alive) return; this.alive = false; this.deathT = this.G.time; this.cause = msg; this.G.onDeath(msg); }
+  kill(msg) { if (!this.alive) return; this.alive = false; this.G.voice?.stop(.06); this.deathT = this.G.time; this.cause = msg; this.G.onDeath(msg); }
   ropeMesh(R, K, mat) {
     const geo = new THREE.BufferGeometry(), idx = [], uv = new Float32Array((K + 1) * (R + 1) * 2);
     for (let i = 0; i <= K; i++) for (let j = 0; j <= R; j++) { uv[(i * (R + 1) + j) * 2] = i / K; uv[(i * (R + 1) + j) * 2 + 1] = j / R; if (i < K && j < R) { const q = i * (R + 1) + j; idx.push(q, q + 1, q + R + 1, q + 1, q + R + 2, q + R + 1); } }
@@ -420,14 +423,14 @@ export class Character {
     this.runners = this.runners.filter((r) => r.life > 0);
     // acid
     for (const a of this.acid) {
-      a.life -= dt; a.acc = (a.acc || 0) + dt; const b = this.bodyOf(a); if (!b) { a.life = -1; continue; }
+      G.src = a.lava ? 'magma' : 'acid'; a.life -= dt; a.acc = (a.acc || 0) + dt; const b = this.bodyOf(a); if (!b) { a.life = -1; continue; }
       if (Math.random() < .5) { b.toWorld(a.rest, a1); if (a.lava) G.fx.flame(a1, a2.set(rnd(-.1, .1), rnd(.1, .5), rnd(-.1, .1)), rnd(.02, .06), .4); else G.fx.smoke(a1, .05, 0x7a9040, .14); }
       if (a.acc > .11) { a.acc = 0; const h = { piece: this.pieces.get(a.label), body: b, bone: b.bone, own: a.bone, rdir: a2.set(0, 0, -1).clone() }; this.sphere(h, a.rest, a.rad, a.lava ? { bone: .85, boneShift: .02, gore: .05, rag: .4, cauterize: true, blood: 0, burn: 250, paint: .022 } : { bone: .12, boneShift: .05, gore: .1, rag: .5, bleed: .08, blood: 150, paint: .012 }); a.rad = Math.min(.055, a.rad + .0022); b.dirToRest(a1.set(0, -1, 0), a3); a.rest.addScaledVector(a3, .0016); vb.grad(a.rest.x, a.rest.y, a.rest.z, a3); a.rest.addScaledVector(a3, -.0022); }
     }
-    this.acid = this.acid.filter((a) => a.life > 0);
+    this.acid = this.acid.filter((a) => a.life > 0); G.src = this.fires.length ? 'flamer' : null;
     // burning spots
     for (const f of this.fires) { f.life -= dt; const b = this.bodyOf(f); if (!b) { f.life = -1; continue; } if (Math.random() < .75) G.fx.flame(b.toWorld(f.rest, a1), a2.set(rnd(-.1, .1), rnd(.4, .9), rnd(-.1, .1)), rnd(.03, .085), .5); f.acc = (f.acc || 0) + dt; if (f.acc > .18) { f.acc = 0; vb.paint(f.rest, .055, 'burn', 9); this.hurt(.015); } }
-    this.fires = this.fires.filter((f) => f.life > 0); if (this.fires.length && Math.random() < dt * 12) G.audio.sizzle(.15);
+    this.fires = this.fires.filter((f) => f.life > 0); G.src = null; if (this.fires.length && Math.random() < dt * 12) G.audio.sizzle(.15);
     // attachments
     this.blink -= dt; if (this.blink < -.12) this.blink = rnd(1.2, 4.5); const closed = this.blink < 0 ? 1 : 0;
     for (const a of this.att) {
@@ -437,7 +440,8 @@ export class Character {
         const { e, up, lo } = a.obj.userData; if (this.alive && this.conscious > .3) { b.dirToRest(a1.copy(G.cursor).sub(a.lastW).normalize(), a2); const y = THREE.MathUtils.clamp(Math.atan2(a2.x, a2.z), -.5, .5), x = THREE.MathUtils.clamp(-a2.y, -.35, .35); e.rotation.y += (y - e.rotation.y) * .25; e.rotation.x += (x - e.rotation.x) * .25; } else if (!this.alive) { e.rotation.x += (-.45 - e.rotation.x) * .04; e.rotation.y += (a.eye * .16 - e.rotation.y) * .04; }
         const open = this.alive ? Math.max(0, (.62 + this.pain * .3 - this.flinch * .75) * (.35 + .65 * this.conscious) * (1 - closed)) : .42; a.open = (a.open ?? open) + (open - (a.open ?? open)) * .4; up.rotation.x = -a.open * 1.0 + .12; lo.rotation.x = Math.PI + a.open * .5 + .1;
       }
-      if (a.tick && a.tick(a, dt) === false) { a.dead = true; this.root.remove(a.obj); }
+      if (a.src) G.src = a.src; const ended = a.tick && a.tick(a, dt) === false; G.src = null;
+      if (ended) { a.dead = true; this.root.remove(a.obj); }
     }
     if (this.att.some((a) => a.dead)) this.att = this.att.filter((a) => !a.dead);
     this.acheck = (this.acheck || 0) - dt; if (this.acheck < 0) { this.acheck = .25; if (this.att.some((a) => !a.dead && vb.nearSolid(a.rest, a.r || .02) < 0)) this.rewire(); if (this.chains.some((c) => c.on && vb.nearSolid(c.rest, .03) < 0)) this.rewire(); if (this.guts.some((g) => g.hair && g.a && vb.nearSolid(g.a.rest, .026, 0, true) < 0)) { for (const g of this.guts) if (g.hair) { g.a = null; g.rope.fix0 = null; } } }

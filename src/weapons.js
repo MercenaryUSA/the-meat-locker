@@ -66,7 +66,7 @@ export class Weapons {
   }
   select(id) { if (this.models[this.cur]) this.models[this.cur].visible = false; this.up(); this.S = {}; this.pend = this.strike = null; this.al.reset(); this.cur = id; this.models[id].visible = true; this.swing = 0; }
   loops(n) { for (const k of ['saw', 'flame', 'laser', 'spray']) if (k !== n) this.G.audio.loop(k, false); }
-  add(e) { if (e.m) this.G.scene.add(e.m); this.ents.push(e); return e; }
+  add(e) { e.src = this.G.src || this.cur; if (e.m) this.G.scene.add(e.m); this.ents.push(e); return e; }
   clearEnts() { for (const e of this.ents) if (e.m) this.G.scene.remove(e.m); this.ents = []; this.S = {}; }
   up() { const ex = EXTRA[this.cur]; if (this.S.on) { this.S.on = false; if (ex?.up) ex.up(this, this.S); } this.G.ch?.release(); this.last = null; this.lastRay = null; if (this.al) this.al.lk = this.al.gf = null; this.loops(null); this.hookT = 0; }
   axis(h) { const o = h.own; return o <= 4 ? new V3(0, 1, 0) : BONES[o].dir.clone(); }
@@ -87,13 +87,13 @@ export class Weapons {
   // ---- trigger pulled
   press(h, ray) {
     const { G } = this, { ch, fx, audio } = G, w = this.cur; if (this.cd > 0 && CD[w]) return; this.cd = CD[w] || 0; const ex = EXTRA[w]; if (POSE[w]) { h = this.al.touch(h, ray, G.shift); this.strike = h; this.heavy = w === 'sledge' || ex?.swing === 2; if (h && (w === 'hand' || w === 'hook')) this.al.gf = h.f; } if (ex) { this.S.on = true; if (ex.swing) { this.swing = 1; this.pend = { h, ray: ray.clone(), t: ex.swing === 2 ? .17 : .1, shift: G.shift, w }; audio.whoosh(); } else if (ex.press) ex.press(this, h, ray, this.S); return; }
-    if (w === 'hand' && h) { this.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(G.camera.getWorldDirection(new V3()), h.point); ch.startGrab(h, 1.5e-4); audio.thud(.3); }
+    if (w === 'hand' && h) { this.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(G.camera.getWorldDirection(new V3()), h.point); ch.startGrab(h, 1.5e-4); audio.thud(.3); ch.say('hand'); }
     if (w === 'hook' && h) { this.plane = new THREE.Plane().setFromNormalAndCoplanarPoint(G.camera.getWorldDirection(new V3()), h.point); ch.tube(h, h.rest.clone(), h.rest.clone().addScaledVector(h.rdir, .04), .011, { bleed: .5 }); h.rest.addScaledVector(h.rdir, .03); ch.startGrab(h, 4e-5); audio.squish(.8); this.hookT = 0; this.hookOwn = h.own; }
     if (w === 'cleaver' || w === 'sledge') { this.swing = 1; this.pend = { h, ray: ray.clone(), t: w === 'sledge' ? .17 : .1, shift: G.shift }; audio.whoosh(); }
     if (w === 'pistol') { audio.gun(1); this.flash(); const [a, e] = this.shoot(ray, 0); fx.tracer(this.muzzle(), e); if (a) this.bullet(a, .34, .0095, 5, .026); }
     if (w === 'shotgun') { audio.gun(1.6); this.flash(2); G.shake(.5); const near = ray.origin; for (let i = 0; i < 12; i++) { const [a, e] = this.shoot(ray, .028); if (a && a.own === 4) this.bullet(a, .13, rnd(.009, .013), 2.2); else if (a) { ch.sphere(a, a.rest.clone().addScaledVector(a.rdir, .008), rnd(.013, .021), { bone: .8, rag: .5, spd: 4, gore: .8, bleed: .2 }); ch.push(a, a.dir, 2.2); } } if (h) { ch.sphere(h, h.rest.clone().addScaledVector(h.rdir, .012), .036, { bone: .7, rag: .6, spd: 5.5 }); audio.squish(1); } }
-    if (w === 'saw') { audio.launch(); this.recoil = 1; const m = new THREE.Group(); sawDisc(m, .13, 'steel'); const inner = m.children[0]; inner.position.z = -.002; G.scene.add(m); const p = this.muzzle(); const tgt = h ? h.point : G.roomHit(ray.origin, ray.direction), d = tgt.clone().sub(p).normalize(); this.discs.push({ m, p, v: d.multiplyScalar(15), h, tgt, shift: G.shift, life: 2, inner, n: h ? this.viewFrame(h, G.shift).n.applyQuaternion(h.body.q) : UP.clone() }); }
-    if (w === 'dynamite' && h) { const g = new THREE.Group(); MODELS.dynamite(g); const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), h.rn); ch.attach({ obj: g, rest: h.rest.clone(), r: .03, restM: new THREE.Matrix4().compose(h.rest.clone().addScaledVector(h.rn, .02), q, new V3(1, 1, 1)), fuse: 1.6, tick: (a, dt) => { a.fuse -= dt; fx.sparks(t1.copy(a.lastW).add(t2.set(0, .1, 0)), UP, 2, 1); if (a.fuse <= 0) { this.explode(a.lastW.clone()); return false; } }, lost: (a, p) => setTimeout(() => this.explode(p.clone()), 60) }); audio.click(); this.recoil = 1; }
+    if (w === 'saw') { audio.launch(); this.recoil = 1; const m = new THREE.Group(); sawDisc(m, .13, 'steel'); const inner = m.children[0]; inner.position.z = -.002; G.scene.add(m); const p = this.muzzle(); const tgt = h ? h.point : G.roomHit(ray.origin, ray.direction), d = tgt.clone().sub(p).normalize(); this.discs.push({ src: 'saw', m, p, v: d.multiplyScalar(15), h, tgt, shift: G.shift, life: 2, inner, n: h ? this.viewFrame(h, G.shift).n.applyQuaternion(h.body.q) : UP.clone() }); }
+    if (w === 'dynamite' && h) { const g = new THREE.Group(); MODELS.dynamite(g); const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), h.rn); ch.attach({ obj: g, rest: h.rest.clone(), r: .03, restM: new THREE.Matrix4().compose(h.rest.clone().addScaledVector(h.rn, .02), q, new V3(1, 1, 1)), fuse: 1.6, tick: (a, dt) => { a.fuse -= dt; fx.sparks(t1.copy(a.lastW).add(t2.set(0, .1, 0)), UP, 2, 1); if (a.fuse <= 0) { this.explode(a.lastW.clone()); return false; } }, lost: (a, p) => setTimeout(() => this.explode(p.clone()), 60) }); audio.click(); this.recoil = 1; ch.say('dynamite'); }
     if (w === 'knife') { this.last = null; if (h) { ch.slab(h, h.rest.clone().addScaledVector(h.f.d, .006), h.f.w, h.f.d, .014, .016, .0045, { gore: .4, bleed: .15, bone: .25, boneShift: .02, spd: 1.3 }); audio.slice(); } }
   }
   explode(p) { const { G } = this; G.later(() => { G.fx.boom(p); G.audio.boom(); G.shake(1.4); G.room.kick(.25); G.ch.blast(p, .2, { impulse: 34, burn: 90, spd: 8, bleed: .8, bone: .96, gore: .6 }); G.ch.hurt(1); for (let i = 0; i < 14; i++) G.splats.add('f', t1.set(p.x + rnd(-1.4, 1.4), 0, p.z + rnd(-1.4, 1.4)), rnd(.1, .5), .6); }); }
@@ -151,11 +151,11 @@ export class Weapons {
   }
   updateDiscs(dt) {
     const { G } = this, { ch } = G;
-    for (const e of [...this.ents]) { e.age = (e.age || 0) + dt; if (e.tick(e, dt) === false) { e.dead = 1; if (e.m) G.scene.remove(e.m); } } this.ents = this.ents.filter((e) => !e.dead);
+    for (const e of [...this.ents]) { e.age = (e.age || 0) + dt; G.src = e.src; const r = e.tick(e, dt); G.src = null; if (r === false) { e.dead = 1; if (e.m) G.scene.remove(e.m); } } this.ents = this.ents.filter((e) => !e.dead);
     for (const d of this.discs) {
       d.life -= dt; const o = d.p.clone(), L = d.v.length() * dt, dir = d.v.clone().normalize();
       if (!d.stuck) {
-        const h = !d.cut && ch.pick(o.clone().addScaledVector(dir, -.05), dir, L + .12);
+        G.src = 'saw'; const h = !d.cut && ch.pick(o.clone().addScaledVector(dir, -.05), dir, L + .12);
         if (h) { d.cut = 1; const N = h.body.dirToRest(d.n.clone().addScaledVector(dir, -d.n.dot(dir)).normalize(), new V3()), f = { d: h.rdir.clone(), w: N.clone().cross(h.rdir).normalize() }; ch.slab(h, h.rest.clone().addScaledVector(f.d, .13), f.w, f.d, .2, .17, .0085, { shot: 1, bone: 1, spd: 4.5, gore: .35, owners: this.owners2(h), bleed: 1 }); ch.push(h, dir, 9); d.v.multiplyScalar(.72); G.audio.slice(); G.audio.squish(1); G.shake(.3); d.bloody = 1; }
         d.p.addScaledVector(d.v, dt); d.inner.rotation.z += dt * 40; d.m.position.copy(d.p); d.m.lookAt(d.p.clone().add(d.n).addScaledVector(dir, -d.n.dot(dir)));
         if (d.bloody && Math.random() < .8) G.fx.drop(d.p, t1.copy(d.v).multiplyScalar(.15), .003);
@@ -163,6 +163,6 @@ export class Weapons {
       }
       if (d.life <= 0) { G.scene.remove(d.m); d.m.traverse((x) => x.geometry && x.geometry.dispose()); }
     }
-    this.discs = this.discs.filter((d) => d.life > 0);
+    G.src = null; this.discs = this.discs.filter((d) => d.life > 0);
   }
 }

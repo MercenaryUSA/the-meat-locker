@@ -11,6 +11,7 @@ import { createStage, ENVS } from './environments.js';
 import { FX } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Weapons, LIST, CATS, SIGHT } from './weapons.js';
+import { Voice } from './voice.js';
 import { ORGANS } from './organs.js';
 import { ROOM } from './physics.js';
 
@@ -20,7 +21,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x060505); scene.fog = new THREE.FogExp2(0x0b0806, .035);
 const camera = new THREE.PerspectiveCamera(38, 1, .05, 40); scene.add(camera);
 const G = { scene, camera, time: 0, cursor: new V3(0, 1.4, .2), down: false, shift: false, paused: true, stats: {}, audio: new GameAudio(), prevRay: new THREE.Ray(), q: [] };
-G.later = (f) => G.q.push(f);
+G.later = (f) => { const s = G.src || G.w?.cur; G.q.push(() => { G.src = s; f(); G.src = null; }); };
 let sc = 0, shown = 0, comboN = 1, comboT = 0, best = 0; try { best = +localStorage.meatBest || 0; } catch { }
 G.score = (n) => { if (!G.ch) return; comboT = 1.4; comboN = Math.min(8, comboN + n * .004); sc += n * Math.floor(comboN); };
 let callQ = []; G.callout = (t, n) => { if (callQ.length && callQ[callQ.length - 1] === t) return; G.score(n); comboN = Math.min(8, comboN + .5); if (n >= 300 || callQ.length < 1) { callQ = [t]; const c = $('call'); c.textContent = t; c.classList.remove('on'); void c.offsetWidth; c.classList.add('on'); setTimeout(() => callQ = [], 350); } };
@@ -53,10 +54,12 @@ addEventListener('pointerup', (e) => { if (e.button === 0) { G.down = false; G.w
 cv.addEventListener('contextmenu', (e) => e.preventDefault()); cv.addEventListener('wheel', (e) => { e.preventDefault(); if (e.deltaY < 0 && tdist > .85) pan += (G.cursor.y - tgt.y) * .22; else pan *= .8; tdist = THREE.MathUtils.clamp(tdist * Math.exp(e.deltaY * .0009), .8, 4.4); }, { passive: false });
 const btns = [], last = {}, first = (c) => LIST.findIndex((w) => w.cat === c), goCat = (c) => { c = (c + CATS.length) % CATS.length; pick(last[c] ?? first(c)); };
 const pick = (i) => { sel = (i + LIST.length) % LIST.length; G.w.select(LIST[sel].id); $('wn').textContent = LIST[sel].name; $('wt').textContent = LIST[sel].tip; const cat = LIST[sel].cat; btns.forEach((b, k) => { b.hidden = LIST[k].cat !== cat; b.classList.toggle('on', k === sel); }); [...$('tabs').children].forEach((b, k) => { b.classList.toggle('on', k === cat); b.setAttribute('aria-pressed', k === cat); }); last[cat] = sel; G.audio.click(); };
+// one switch, shown in the menu and in the game; off falls back to the synthetic pain sounds
+const setVoice = (on, save = true) => { G.voice.on = on; if (!on) G.voice.stop(); $('a-KeyV').firstChild.textContent = 'Voice lines: ' + (on ? 'on' : 'off'); $('voices').querySelector(`[value=${on ? 'on' : 'off'}]`).checked = true; if (save) try { localStorage.meatVoice = on ? 'on' : 'off'; } catch { } };
 const act = {
   KeyR: ['Regrow specimen', 'R', () => { saveBest(); G.w.up(); G.w.clearEnts(); G.ch.reset(); $('state').textContent = 'ALIVE'; $('dead').classList.remove('on'); G.audio.squish(.5); }],
   KeyC: ['Chains on/off', 'C', () => G.ch.toggleHang()], KeyX: ['Hose down room', 'X', () => { G.splats.clear(); G.fx.clear(); for (const d of G.w.discs) if (d.stuck) d.life = 0; lens.clearRect(0, 0, 4e3, 4e3); G.audio.loop('spray', true); setTimeout(() => G.audio.loop('spray', false), 500); }],
-  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => G.audio.toggle()], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], Escape: ['Main menu', 'Esc', () => { G.down = false; G.w.up(); G.audio.loop('saw', false); G.paused = true; saveBest(); $('call').classList.remove('on'); $('dead').classList.remove('on'); document.body.classList.add('nohud'); $('start').classList.remove('off'); $('start').inert = false; }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
+  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => { if (G.audio.toggle()) G.voice.stop(); }], KeyV: ['Voice lines: on', 'V', () => setVoice(!G.voice.on)], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], Escape: ['Main menu', 'Esc', () => { G.down = false; G.w.up(); G.audio.loop('saw', false); G.paused = true; G.voice.stop(); saveBest(); $('call').classList.remove('on'); $('dead').classList.remove('on'); document.body.classList.add('nohud'); $('start').classList.remove('off'); $('start').inert = false; }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
 };
 addEventListener('keydown', (e) => { G.shift = e.shiftKey; if (e.code === 'KeyW' || e.code === 'ArrowUp') pan += .06; if (e.code === 'KeyS' || e.code === 'ArrowDown') pan -= .06; if (G.paused || $('age').open || e.repeat || e.ctrlKey || e.metaKey) return; if (act[e.code]) { e.preventDefault(); act[e.code][2](); } if (/^Digit\d$/.test(e.code)) { const c = LIST[sel].cat, k = first(c) + (+e.code[5] + 9) % 10; if (LIST[k]?.cat === c) pick(k); } if (e.code === 'Tab') { e.preventDefault(); goCat(LIST[sel].cat + (e.shiftKey ? -1 : 1)); } if (e.code === 'KeyQ') pick(sel - 1); if (e.code === 'KeyE') pick(sel + 1); });
 addEventListener('keyup', (e) => { G.shift = e.shiftKey; });
@@ -97,7 +100,7 @@ function tick(real) {
   ray.setFromCamera(ptr, camera); const h = G.paused ? null : G.ch.pick(ray.ray.origin, ray.ray.direction); if (h) { G.cursor.copy(h.point); lastD = h.t; } else G.cursor.copy(ray.ray.origin).addScaledVector(ray.ray.direction, lastD);
   sight(h, real);
   if (pressQ && !G.paused) { pressQ = false; G.w.press(h, ray.ray); } G.w.update(dt, h, ray.ray); G.w.updateDiscs(dt); G.prevRay.copy(ray.ray); for (const f of G.q.splice(0)) f();
-  G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time, G.paused ? camera.position : G.cursor); hud(real);
+  G.voice.update(G.ch); G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time, G.paused ? camera.position : G.cursor); hud(real);
   comboT -= real; if (comboT < 0) comboN = Math.max(1, comboN - real * 4); lensT += real; if (lensT > .12) { lensT = 0; lens.globalCompositeOperation = 'destination-out'; lens.fillStyle = 'rgba(0,0,0,.035)'; lens.fillRect(0, 0, 4e3, 4e3); lens.globalCompositeOperation = 'source-over'; }
   grade.uniforms.t.value = G.time % 10; grade.uniforms.hit.value = shk; grade.uniforms.slow.value = 1 - G.ts; comp.render(real);
   // auto quality: step down once if the machine cannot keep up
@@ -106,13 +109,15 @@ function tick(real) {
 let now2 = 0, lastD = 3.5;
 async function boot() {
   await new Promise((r) => setTimeout(r, 60)); G.stats = { limbs: 0, bones: 0, blood: 0 };
-  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = createStage(scene, G.splats); hidden = G.room.hide; let sex = 'm'; try { sex = localStorage.meatSex === 'f' ? 'f' : 'm'; } catch { } let envId = ENVS[0].id; try { envId = localStorage.meatEnv || envId; } catch { } G.room.set(envId); G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs(); if (sex === 'f') G.ch.setBody('f', false);
+  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = createStage(scene, G.splats); hidden = G.room.hide; let sex = 'm'; try { sex = localStorage.meatSex === 'f' ? 'f' : 'm'; } catch { } let envId = ENVS[0].id; try { envId = localStorage.meatEnv || envId; } catch { } G.room.set(envId); G.voice = new Voice(G); G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs(); if (sex === 'f') G.ch.setBody('f', false);
   LIST.forEach((w, i) => { const b = document.createElement('button'); b.innerHTML = `<img src="${w.icon}" alt=""><span>${(i - first(w.cat) + 1) % 10}</span>`; b.title = w.name; b.setAttribute('aria-label', w.name); b.onclick = () => { pick(i); b.blur(); }; btns.push(b); $('ws').append(b); });
   CATS.forEach(([n], c) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { goCat(c); b.blur(); }; $('tabs').append(b); });
   for (const [code, [n, kk, f]] of Object.entries(act)) { const b = document.createElement('button'); b.id = 'a-' + code; b.append(n, Object.assign(document.createElement('b'), { textContent: kk })); b.onclick = () => { f(); b.blur(); }; $('act').append(b); }
   size(); pick(LIST.findIndex((w) => w.id === 'cleaver')); G.ready = true; document.body.classList.add('nohud'); const go = $('go'); go.disabled = false;
   for (const [id, n, t] of [['m', 'Male', 'Specimen 13'], ['f', 'Female', 'Specimen 14']]) { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'sex', value: id, checked: id === G.ch.vox.sex }); b.append(r, Object.assign(document.createElement('b'), { textContent: n }), Object.assign(document.createElement('span'), { textContent: t })); $('sexes').append(b); }
   const named = () => { $('spec').textContent = G.ch.vox.sex === 'f' ? 'SPECIMEN 14' : 'SPECIMEN 13'; };
+  for (const [id, n, t] of [['on', 'On', 'Speaks and swears'], ['off', 'Off', 'Pain sounds only']]) { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'voice', value: id }); b.append(r, Object.assign(document.createElement('b'), { textContent: n }), Object.assign(document.createElement('span'), { textContent: t })); $('voices').append(b); }
+  let von = false; try { von = localStorage.meatVoice === 'on'; } catch { } $('a-KeyV').firstChild.after(Object.assign(document.createElement('i'), { className: 'tag', textContent: 'Beta' })); setVoice(von, false); $('voices').addEventListener('change', (e) => setVoice(e.target.value === 'on')); $('voices').disabled = false;
   $('sexes').addEventListener('change', (e) => { const id = e.target.value; go.textContent = 'Growing specimen…'; go.disabled = true; setTimeout(() => { G.w.up(); G.w.clearEnts(); G.ch.setBody(id, G.ch.vox.mature); G.onAlive(); named(); try { localStorage.meatSex = id; } catch { } label(); go.disabled = false; }, 30); }); named(); $('sexes').disabled = false;
   const opts = ENVS.map((e) => { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'env', value: e.id, checked: e.id === G.room.current() }), n = document.createElement('b'), t = document.createElement('span'); n.textContent = e.name; t.textContent = e.tip; b.append(r, n, t); $('envs').append(b); return r; });
   const label = () => { go.textContent = 'Enter the ' + ENVS.find((e) => e.id === G.room.current()).name.replace(/^The /, ''); };
