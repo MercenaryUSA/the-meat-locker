@@ -12,7 +12,7 @@ vec3 bumpN(vec3 sp,vec3 sn,float h,float fd){vec3 sx=dFdx(sp),sy=dFdy(sp);vec3 r
 
 export function fleshMaterial() {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, metalness: 0, clearcoat: 1, clearcoatRoughness: .16, sheen: .15, sheenColor: new THREE.Color(.5, .12, .07), sheenRoughness: .5, specularIntensity: .6 });
-  m.userData.u = { uT: { value: 0 }, uPallor: { value: 0 }, uShock: { value: 0 } };
+  m.userData.u = { uT: { value: 0 }, uPallor: { value: 0 }, uShock: { value: 0 }, uMature: { value: 0 } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, m.userData.u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
@@ -20,7 +20,7 @@ attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; attribute ve
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vData=aData; vPaint=aPaint; vInner=aInner; vRest=position; vOrg=aOrg.x; vRot=aOrg.y;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock; ${NOISE}
+varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock,uMature; ${NOISE}
 float gH,gWet,gRough,gEmb; vec3 gSSS;
 float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,w)/dot(v,v),0.,1.));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -52,13 +52,21 @@ float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,
   float beard=(1.-smoothstep(1.612,1.640,p.y+(n-.5)*.02))*smoothstep(-.03,.02,p.z)*smoothstep(1.545,1.57,p.y);
   skin=mix(skin,vec3(.10,.07,.06),beard*(.28+.35*strand)*(1.-lip));
  }
+ if(uMature>.5){
+  float gen=smoothstep(.066,.078,p.z)*(1.-smoothstep(.885,.905,p.y))*(1.-smoothstep(.034,.044,mp.x))*step(.78,p.y);
+  skin=mix(skin,skin*vec3(.74,.62,.6),gen*.75);
+  float wr=.5+.5*sin(p.y*620.+n*9.); skin*=1.-.22*wr*gen*step(p.z,.104);
+  skin=mix(skin,vec3(.34,.13,.11),(1.-smoothstep(.812,.822,p.y))*smoothstep(.095,.104,p.z)*gen*.7);
+  float hair=smoothstep(.052,.07,p.z)*(1.-smoothstep(.03,.055,mp.x+max(0.,.925-p.y)*.35))*smoothstep(.868,.885,p.y)*(1.-smoothstep(.93,.955,p.y+(n-.5)*.02))*(1.-gen*.8);
+  skin=mix(skin,vec3(.06,.045,.038),hair*(.3+.55*vn(vec3(p.x*620.,p.y*260.,p.z*620.))));
+ }
  float nail=0.;
  skin=mix(skin,vec3(dot(skin,vec3(.38)))*vec3(.98,1.02,1.08),uPallor*.72);
  // ---- trousers: torn canvas
  float hem=.64+.035*fbm(vec3(p.x*30.,1.,p.z*30.))+.04*step(0.,p.x);
  float arms=step(.25,mp.x); float cloth=step(hem,p.y)*step(p.y,1.035+.006*sin(p.x*9.))*(1.-arms);
  float weave=.5+.5*sin(p.x*900.+p.z*700.)*sin(p.y*900.);
- float tear=smoothstep(.70,.72,fbm(p*26.+20.)); cloth*=1.-tear;
+ float tear=smoothstep(.70,.72,fbm(p*26.+20.)); cloth*=1.-tear; cloth*=1.-uMature;
  vec3 clothC=mix(vec3(.085,.08,.07),vec3(.17,.15,.12),big)*(.75+.25*weave)*(.6+.6*n);
  float belt=step(1.012,p.y)*cloth; clothC=mix(clothC,vec3(.045,.028,.018),belt);
  // ---- wound layers

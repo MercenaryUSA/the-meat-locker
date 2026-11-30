@@ -58,7 +58,7 @@ export const JOINTS = [
 const smin = (a, b, k) => { if (k <= 0) return Math.min(a, b); const h = Math.max(k - Math.abs(a - b), 0); return Math.min(a, b) - (h * h) / (k * 4); };
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
-function prims() {
+function prims(mature) {
   const P = [], B = [];
   const cap = (b, a, c, ra, rb, k = .02) => P.push({ b, a, c, ra, rb, k });
   const ell = (b, c, r, k = .02, o = {}) => P.push({ b, e: c, r, k, ...o });
@@ -109,6 +109,12 @@ function prims() {
     cap(t0 + 2, m2(s, [.126, .06, -.01]), m2(s, [.134, .024, .1]), .034, .02, .02);
     cap(t0 + 2, m2(s, [.113, .02, .08]), m2(s, [.155, .018, .085]), .02, .018, .02);
     for (let f = 0; f < 5; f++) cap(t0 + 2, m2(s, [.108 + f * .0135, .016, .1]), m2(s, [.105 + f * .0165, .013, .155 - f * .009]), f ? .0085 : .013, f ? .0085 : .012, .006);
+  }
+  if (mature) { // adult anatomy, carried rigidly by the pelvis
+    for (const s of [1, -1]) ell(0, m2(s, [.0175, s > 0 ? .846 : .84, .083]), [.0185, .0235, .0195], .008);
+    ell(0, [0, .872, .078], [.026, .024, .022], .014);
+    cap(0, [0, .893, .084], [0, .868, .112], .0165, .0158, .014); cap(0, [0, .868, .112], [0, .818, .118], .0158, .0148, .008);
+    ell(0, [0, .812, .118], [.0168, .0165, .0168], .004);
   }
   // --- neck + head
   cap(3, [0, 1.46, -.02], [0, 1.6, -.012], .056, .052, .03);
@@ -193,7 +199,8 @@ export function noise3(x, y, z) {
 export const ragged = (x, y, z) => noise3(x * 55, y * 55, z * 55) * .65 + noise3(x * 130, y * 130, z * 130) * .35;
 
 export class VoxBody {
-  constructor() {
+  constructor(mature = false) {
+    this.mature = mature;
     this.sdf = new Float32Array(N).fill(.1);
     this.orig = new Int8Array(N); this.boneD = new Int8Array(N).fill(127);
     this.owner = new Uint8Array(N); this.mat = new Uint8Array(N); this.label = new Uint8Array(N);
@@ -204,7 +211,7 @@ export class VoxBody {
     this.sdf0 = this.sdf.slice();
   }
   build() {
-    const [P, B] = prims(), { sdf, owner, mat, orig, boneD } = this;
+    const [P, B] = prims(this.mature), { sdf, owner, mat, orig, boneD } = this;
     const own = new Float32Array(N).fill(9);
     for (const p of P) {
       const [lo, hi] = bbox(p, CAP + .006);
@@ -381,6 +388,7 @@ export class VoxBody {
       const d = (Math.hypot(x - ax - h * vx, y - ay - h * vy, z - az - h * vz) + .004) / B.r, w = 1 / (d * d * d * d * d * d);
       if (n < 4) { W[n] = w; I[n] = b; n++; } else { let m = 0; for (let k = 1; k < 4; k++) if (W[k] < W[m]) m = k; if (w > W[m]) { W[m] = w; I[m] = b; } }
     }
+    if (this.mature && own === 0 && z > .068 && y < .9 && Math.abs(x) < .042) { W[0] = 1; W[1] = W[2] = W[3] = 0; I[0] = I[1] = I[2] = I[3] = 0; }
     let tot = W[0] + W[1] + W[2] + W[3]; for (let k = 0; k < 4; k++) W[k] /= tot;
     if (own === 4) {
       const j = clamp((1.6175 - y) / .004, 0, 1) * clamp(z / .045, 0, 1) * clamp((y - 1.545) / .02, 0, 1);

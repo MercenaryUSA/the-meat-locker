@@ -64,6 +64,8 @@ export class Character {
     this.world.onImpact = (b, p, v) => { if (b.mass > 1) G.audio.thud(Math.min(1, v / 7)); if (v > 2.5) { G.fx.spray(p, a1.set(0, 1, 0), 4, 1.5); if (b.piece && v > 4) this.vox.paint(b.toRest(p, a2), .06, 'bruise', 70); } };
     this.makeParts(); this.reset();
   }
+  // rebuild the specimen with or without clothing
+  setMature(on) { this.vox = new VoxBody(on); this.mat.userData.u.uMature.value = on ? 1 : 0; this.matTotal = new Array(NM).fill(0); this.reset(); }
   makeParts() {
     const skin = new THREE.MeshPhysicalMaterial({ color: 0x8d5946, roughness: .5, sheen: .4, sheenColor: new THREE.Color(.5, .12, .07) }); this.lidMat = skin;
     const eyeM = new THREE.MeshPhysicalMaterial({ color: 0xe9e0d2, roughness: .12, clearcoat: 1, clearcoatRoughness: .03 });
