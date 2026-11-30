@@ -244,10 +244,10 @@ export class VoxBody {
     const a = f(x0 - 2, CX), b = f(x1 + 2, CX), c = f(y0 - 2, CY), d = f(y1 + 2, CY), e = f(z0 - 2, CZ), g = f(z1 + 2, CZ);
     for (let z = e; z <= g; z++) for (let y = c; y <= d; y++) for (let x = a; x <= b; x++) this.dirty.add(x + CX * (y + CY * z));
   }
-  at(x, y, z) {
+  at(x, y, z, s = this.sdf) {
     let fx = (x - OX) / V, fy = (y - OY) / V, fz = (z - OZ) / V;
     if (!(fx >= 0 && fy >= 0 && fz >= 0 && fx < NX - 1 && fy < NY - 1 && fz < NZ - 1)) return CAP;
-    const xi = fx | 0, yi = fy | 0, zi = fz | 0; fx -= xi; fy -= yi; fz -= zi; const i = xi + SY * yi + SZ * zi, s = this.sdf;
+    const xi = fx | 0, yi = fy | 0, zi = fz | 0; fx -= xi; fy -= yi; fz -= zi; const i = xi + SY * yi + SZ * zi;
     const a = s[i] + (s[i + 1] - s[i]) * fx, b = s[i + SY] + (s[i + SY + 1] - s[i + SY]) * fx, c = s[i + SZ] + (s[i + SZ + 1] - s[i + SZ]) * fx, d = s[i + SZ + SY] + (s[i + SZ + SY + 1] - s[i + SZ + SY]) * fx;
     const e = a + (b - a) * fy, f = c + (d - c) * fy; return e + (f - e) * fz;
   }
