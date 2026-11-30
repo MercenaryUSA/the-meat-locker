@@ -34,6 +34,14 @@ export const POSE = {
   garrote: { ring: 1 },
 };
 
+// Mature mode: if a hit lies on the penis, its local axis, centre and radius (matches the shape in voxbody.js); otherwise null.
+const SHAFT = [[0, .893, .084], [0, .868, .112], [0, .812, .118]].map((p) => new V3(...p));
+export function shaftAt(ch, h) {
+  if (!ch.vox.mature || !h || h.own !== 0 || h.piece.org) return null; const q = new V3(); let r = null, bd = .0215;
+  for (const i of [0, 1]) { const l = new THREE.Line3(SHAFT[i], SHAFT[i + 1]); l.closestPointToPoint(h.rest, true, q); const d = q.distanceTo(h.rest); if (d < bd) { bd = d; r = { c: q.clone(), d: SHAFT[i].clone().sub(SHAFT[i + 1]).normalize(), R: .0165 }; } }
+  if (r) r.c.y = Math.max(.82, r.c.y); return r;
+}
+
 export class Aligner {
   constructor(W) { this.W = W; this.G = W.G; this.side = new V3(); this.mv = new V3(); this.lastC = new V3(); this.lk = null; this.g = null; this.n = 0; }
   reset() { this.lk = null; this.gf = null; this.mv.set(0, 0, 0); }

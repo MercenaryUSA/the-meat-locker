@@ -1,6 +1,7 @@
 // Living weapons: creatures and infections.
 import * as THREE from 'three';
 import { BONES, ADJ } from './voxbody.js';
+import { shaftAt } from './align.js';
 import { mk } from './weapons.js';
 const V3 = THREE.Vector3, rnd = (a, b) => a + Math.random() * (b - a), UP = new V3(0, 1, 0), DOWN = new V3(0, -1, 0), HP = Math.PI / 2, ONE = new V3(1, 1, 1);
 const rv = (k) => new V3(rnd(-k, k), rnd(-k, k), rnd(-k, k));
@@ -81,14 +82,22 @@ export const BIO = {
       } }); } },
   vine: { name: 'Strangler Vine', tip: 'Grows around whatever you click, then crushes it', cd: .5,
     model(g) { for (let i = 0; i < 4; i++) mk.T(g, .045 - i * .004, .006, 'green', 0, -.045 + i * .026, 0, HP + (i % 2 ? .25 : -.25)); for (let i = 0; i < 8; i++) ball(g, .012, M('vine'), Math.cos(i * 1.7) * .05, -.05 + i * .013, Math.sin(i * 1.7) * .05, .6, .2, 1.3); },
-    press(W, h) { const { G } = W, { ch, fx } = G; if (!h || h.piece.org) return; const o = h.own, B = BONES[o], d = o <= 4 ? UP.clone() : B.dir.clone(), q0 = o <= 4 ? new V3(0, 0, -.005) : B.a, c = q0.clone().addScaledVector(d, h.rest.clone().sub(q0).dot(d)), x = new V3(0, 0, 1).addScaledVector(d, -d.z).normalize(), y = d.clone().cross(x), vb = ch.vox, pts = []; let Rm = .05;
-      for (let i = 0; i <= 120; i++) { const t = i / 120, a = t * 6.283 * 4.5, k = (t - .5) * (o <= 2 ? .2 : .13), cc = c.clone().addScaledVector(d, k), e = x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)); let r = .012; const p = new V3(); for (; r < .24; r += .004) { p.copy(cc).addScaledVector(e, r); if (vb.at(p.x, p.y, p.z, vb.orig) > 0) break; } Rm = Math.max(Rm, r); pts.push(p.addScaledVector(e, .003 + .003 * Math.sin(i * 1.3))); }
-      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 320, .0068, 7), full = geo.index.count, g = new THREE.Group(), tube = new THREE.Mesh(geo, M('vine')), leaves = []; g.add(tube); for (let i = 6; i < 118; i += 5) { const l = ball(g, .013, M('stem'), pts[i].x, pts[i].y, pts[i].z, .65, .18, 1.4); l.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); l.userData.t = i / 120; l.visible = false; leaves.push(l); if (i % 2) { const th = mk.C(g, .0003, .0035, .02, 'wood', pts[i].x, pts[i].y, pts[i].z, rnd(0, 6), 0, rnd(0, 6), 5); th.userData.t = i / 120; th.visible = false; leaves.push(th); } }
-      geo.setDrawRange(0, 0); let T = 0, acc = 0, R = Rm * 1.02, done = 0; const a = { rest: c.clone(), r: o <= 2 ? .18 : .08, label: h.piece.label }; G.audio.squish(.4);
-      ch.attach({ obj: g, flesh: 1, rest: c.clone(), r: Rm + .05, restM: new THREE.Matrix4(), lost: () => { }, tick: (at, dt) => {
+    press(W, h, ray, S) { const { G } = W, { ch, fx } = G; if (!h || h.piece.org) return; const { sh, o, c, d, x, pts, Rm } = S.plan && S.shown && S.plan.label === h.piece.label && S.plan.hit.distanceTo(h.rest) < .012 ? S.plan : vinePlan(ch, h);
+      const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 320, sh ? .0026 : .0068, 7), full = geo.index.count, g = new THREE.Group(), tube = new THREE.Mesh(geo, M('vine')), leaves = []; g.add(tube); for (let i = 6; i < 118; i += 5) { const l = ball(g, sh ? .0055 : .013, M('stem'), pts[i].x, pts[i].y, pts[i].z, .65, .18, 1.4); l.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)); l.userData.t = i / 120; l.visible = false; leaves.push(l); if (i % 2) { const th = mk.C(g, .0003, sh ? .0014 : .0035, sh ? .008 : .02, 'wood', pts[i].x, pts[i].y, pts[i].z, rnd(0, 6), 0, rnd(0, 6), 5); th.userData.t = i / 120; th.visible = false; leaves.push(th); } }
+      geo.setDrawRange(0, 0); let T = 0, acc = 0, R = Rm * 1.02, done = 0; const a = { rest: c.clone(), r: sh ? .04 : o <= 2 ? .18 : .08, label: h.piece.label }; G.audio.squish(.4);
+      ch.attach({ obj: g, flesh: 1, rest: c.clone(), r: sh ? .05 : Rm + .05, restM: new THREE.Matrix4(), lost: () => { }, tick: (at, dt) => {
         T += dt; const gr = Math.min(1, T / 1.6); geo.setDrawRange(0, Math.floor(full * gr / 3) * 3); for (const l of leaves) l.visible = l.userData.t < gr; if (gr < 1 || done) { if (gr < 1 && Math.random() < dt * 6) G.audio.noise(.05, 900, 3, .1); if (done && T > 20) return false; return; }
         R -= dt * Rm / 2.6; acc += dt; ch.hurt(dt * .4); if (acc > .11) { acc = 0; G.later(() => { if (done || !ch.resolve(a)) { done = 1; return; } const t = tgt(ch, a, x.clone().negate()); if (!t) return; t.own = o; const RR = R, lim = Rm * 1.12; ch.damage(t, (X, Y, Z) => { X -= c.x; Y -= c.y; Z -= c.z; const k = X * d.x + Y * d.y + Z * d.z, r = Math.sqrt(Math.max(0, X * X + Y * Y + Z * Z - k * k)); return Math.max(Math.abs(k) - .01, RR - r, r - lim); }, c, lim, { owners: W.owners2({ own: o }), gore: .6, bleed: .35, spd: 2.4, bone: RR < Rm * .25 ? 1 : .6, boneShift: .02 }); for (let i = 0; i < 2; i++) ch.vox.paint(pts[Math.random() * pts.length | 0], .03, 'bruise', 70); if (Math.random() < .4) G.audio.squish(.5); if (Math.random() < .15) G.audio.crack(); }); } if (R < -.012) done = 1;
-      } }); } },
+      } }); },
+    // ghost of the vine, with a red ring where it will crush through
+    pose(W, m, at, h, dt, S) {
+      const { G } = W, { ch } = G; if (!h || h.piece.org ) { S.shown = false; return false; }
+      if (!S.plan || S.plan.label !== h.piece.label || S.plan.own !== h.own || S.plan.vox !== ch.vox || S.plan.hit.distanceTo(h.rest) > .004) {
+        const P = S.plan = vinePlan(ch, h); let g = W.ghost; if (!g) { g = W.ghost = new THREE.Group(); g.matrixAutoUpdate = false; for (const [c, o] of [[0x8dff5a, .5], [0xff3a24, .85]]) { const k = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false })); k.frustumCulled = false; k.renderOrder = 4; g.add(k); } G.scene.add(g); G.fx.hide.push(g); }
+        g.children.forEach((k) => k.geometry.dispose()); g.children[0].geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(P.pts), 220, P.sh ? .0022 : .0055, 6); g.children[1].geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vineRing(ch, P), true), 64, P.sh ? .0012 : .003, 6, true);
+      }
+      const a = { rest: S.plan.c, r: S.plan.sh ? .05 : S.plan.Rm + .05, label: S.plan.label }; if (!ch.resolve(a)) { S.shown = false; return false; } const b = ch.bodyOf(a); W.ghost.matrix.compose(b.p, b.q, ONE).multiply(new THREE.Matrix4().makeTranslation(-b.c0.x, -b.c0.y, -b.c0.z)); W.ghost.matrixWorldNeedsUpdate = true; W.ghost.visible = S.shown = true; W.ghost.children[0].material.opacity = .42 + .14 * Math.sin(G.time * 6); m.visible = false; return true;
+    } },
   // ------------------------------------------------------------ infections
   rot: { name: 'Necrosis Syringe', tip: 'Rot spreads out and eats the flesh away', cd: .5, model(g) { syringe(g, 0x3a3a10); },
     press(W, h) { const { G } = W, { ch, fx } = G; if (!h || W.ents.filter((e) => e.rot).length > 3) return; inject(W, h); const P = [{ rest: h.rest.clone(), r: .04, label: h.piece.label, age: 0, hd: rv(1) }]; let acc = 0, sp = 0;
@@ -116,3 +125,13 @@ function sprout(W, at, gen, delay) {
     const w = x.lastW.clone(); G.later(() => { const t = tgt(ch, x); if (t) ch.sphere(t, x.rest.clone(), rnd(.018, .03), { bone: .25, boneShift: .04, rag: .7, gore: .6, spd: 2.4, bleed: .35 }); for (let i = 0; i < 7; i++) fx.smoke(w.clone().add(rv(.04)), rnd(.06, .14), 0x7a8a3a, .28); fx.sparks(w, UP, 8, 1.2, [.3, .45, .08]); G.audio.squish(.4); if (gen < 3) { const pc = ch.pieces.get(x.label); for (let i = 0; i < (gen ? 1 : 2); i++) { const b = pc && surfacePoint(ch, pc, x.rest, .14); if (b) sprout(W, b, gen + 1, rnd(0, .5)); } } }); return false;
   } });
 }
+
+// distance from the axis to the original skin along a direction
+const skinAt = (vb, cc, e, sh) => { const p = new V3(); let r = .012; for (; r < (sh ? .019 : .24); r += sh ? .001 : .004) { p.copy(cc).addScaledVector(e, r); if (vb.at(p.x, p.y, p.z, vb.orig) > 0) break; } return r; };
+// everything that decides where a vine goes, shared by the preview and the real thing
+function vinePlan(ch, h) {
+  const sh = shaftAt(ch, h), o = h.own, B = BONES[o], d = sh ? sh.d : o <= 4 ? UP.clone() : B.dir.clone(), q0 = o <= 4 ? new V3(0, 0, -.005) : B.a, c = sh ? sh.c : q0.clone().addScaledVector(d, h.rest.clone().sub(q0).dot(d)), x = new V3(0, 0, 1).addScaledVector(d, -d.z).normalize(), y = d.clone().cross(x), vb = ch.vox, pts = []; let Rm = sh ? sh.R : .05;
+  for (let i = 0; i <= 120; i++) { const t = i / 120, a = t * 6.283 * 4.5, cc = c.clone().addScaledVector(d, (t - .5) * (sh ? .04 : o <= 2 ? .2 : .13)), e = x.clone().multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a)), r = skinAt(vb, cc, e, sh); Rm = Math.max(Rm, r); pts.push(cc.addScaledVector(e, r + .003 + .003 * Math.sin(i * 1.3))); }
+  return { sh, o, c, d, x, y, pts, Rm, hit: h.rest.clone(), label: h.piece.label, own: o, vox: vb };
+}
+function vineRing(ch, P) { const out = []; for (let i = 0; i < 40; i++) { const a = i / 40 * 6.283, e = P.x.clone().multiplyScalar(Math.cos(a)).addScaledVector(P.y, Math.sin(a)); out.push(P.c.clone().addScaledVector(e, skinAt(P.vox, P.c, e, P.sh) + (P.sh ? .002 : .004))); } return out; }
