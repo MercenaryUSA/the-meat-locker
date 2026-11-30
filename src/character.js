@@ -95,7 +95,7 @@ export class Character {
     for (const p of this.pieces.values()) this.dropMeshes(p);
     for (const a of this.att) if (a.obj) this.root.remove(a.obj);
     for (const g of this.guts) { this.root.remove(g.mesh); g.mesh.geometry.dispose(); }
-    Object.assign(this, { em: [], runners: [], att: [], acid: [], guts: [], fires: [], recent: [], binds: [], shatT: -1, lastHit: null, cuts: [] }); this.pieces.clear();
+    Object.assign(this, { em: [], runners: [], att: [], acid: [], guts: [], fires: [], recent: [], binds: [], shatT: -1, brainDead: false, lastHit: null, cuts: [] }); this.pieces.clear();
     Object.assign(this, { blood: 5.5, pain: 0, alive: true, deathMsg: null, shock: 0, lostMat: new Array(NM).fill(0), air: 1, opened: false, orgDirty: false, oh: {}, ohT: 0, gutN: 0, flinch: 0, mouth: 0, hurtT: -9, blink: 0, stun: 0, conscious: 1, cause: '', hang: true, fireT: 0 });
     const w = this.world; w.bodies = []; w.joints = []; w.ropes = []; w.springs = []; w.tethers = []; this.grab = null;
     const p = new Piece(this, 1); p.vox = this.vox.fresh(); this.pieces.set(1, p); p.build(null);
@@ -167,7 +167,7 @@ export class Character {
   }
   revive() {
     const h = this.head(); this.blood = 5.5; this.em = []; this.pain = 1; this.flinch = 1; if (this.alive) return true;
-    const L = this.lostMat, T = this.matTotal; if (!h || !(h.bodies[2]?.count > 9000) || ['brain', 'heart'].some((id) => this.organHealth(ORGANS.find((d) => d.id === id)) < .6) || L[MAT.BRAIN] > T[MAT.BRAIN] * .4 || L[MAT.HEART] > T[MAT.HEART] * .42) return false; this.air = 1; this.alive = true; return true;
+    const L = this.lostMat, T = this.matTotal; if (this.brainDead || !h || !(h.bodies[2]?.count > 9000) || ['brain', 'heart'].some((id) => this.organHealth(ORGANS.find((d) => d.id === id)) < .6) || L[MAT.BRAIN] > T[MAT.BRAIN] * .4 || L[MAT.HEART] > T[MAT.HEART] * .42) return false; this.air = 1; this.alive = true; return true;
   }
   release() { if (this.grab) { this.world.springs = this.world.springs.filter((s) => s !== this.grab.spring); this.grab = null; } }
 
@@ -199,11 +199,12 @@ export class Character {
     if (!h.piece.org && o.noOrg && st.n && (h.own ?? h.bone) <= 4) this.opened = this.orgDirty = true;
     if (!h.piece.org && !o.noOrg) { // the same tool also bites into whatever organs lie in its path
       if (st.n && (h.own ?? h.bone) <= 4) { this.opened = true; this.orgDirty = true; } const L = h.piece.label;
-      for (const q of this.pieces.values()) { if (!q.org?.in || q.org.host !== L) continue; const B = q.body(q.org.def.bone); if (B.c0.distanceTo(c) > r + B.rad + .01) continue; const t = this.vox.carve(tool, c, r, { label: q.label, clip: B, blood: o.blood, burn: o.burn, paint: o.paint }); if (!t.n) continue; q.lost += t.n; q.check = true; this.orgDirty = this.opened = true; const s = st.n + t.n; st.c.multiplyScalar(st.n / s).addScaledVector(t.c, t.n / s); st.n = s; t.mats.forEach((v, k) => st.mats[k] += v); }
+      for (const q of this.pieces.values()) { if (!q.org?.in || q.org.host !== L) continue; const B = q.body(q.org.def.bone); if (B.c0.distanceTo(c) > r + B.rad + .01) continue; const t = this.vox.carve(tool, c, r, { label: q.label, clip: B, blood: o.blood, burn: o.burn, paint: o.paint }); if (!t.n) continue; if (o.shot && q.org.def.id === 'brain') this.headshot(q); q.lost += t.n; q.check = true; this.orgDirty = this.opened = true; const s = st.n + t.n; st.c.multiplyScalar(st.n / s).addScaledVector(t.c, t.n / s); st.n = s; t.mats.forEach((v, k) => st.mats[k] += v); }
     }
     if (st.n && !o.noShatter && this.G.time - this.shatT > .05) { // frozen flesh is brittle
       const i = this.vox.nearSolid(c, Math.max(.03, Math.min(r, .05))); if (i >= 0 && this.vox.frost[i] > 105) { this.shatT = this.G.time; this.G.fx.ice = true; this.sphere(h, st.c.clone(), Math.min(.085, r * .6 + .045), { owners: o.owners, noShatter: 1, rag: .8, bleed: 0, blood: 0, gore: .9, spd: 3.5, cauterize: true }); this.G.fx.ice = false; this.G.audio.shatter(); }
     }
+    if (st.n && o.shot && h.piece.org?.def.id === 'brain') this.headshot(h.piece);
     if (st.n && !h.piece.org) this.lastHit = { t: this.G.time, p: o.blast || h.body.toWorld(st.c, new V3()), dir: h.rdir.clone().applyQuaternion(h.body.q), spd: o.spd ?? 2, blast: !!o.blast };
     if (st.n) {
       h.piece.check = true; if (this.recent.length > 40) this.recent.shift(); this.recent.push({ c: st.c.clone(), t: this.G.time, cau: o.cauterize });
@@ -262,6 +263,9 @@ export class Character {
   }
   head() { let r = null; for (const p of this.pieces.values()) if (p.bodies[4] && (!r || p.bodies[4].count > r.bodies[4].count)) r = p; return r; }
   hasMouth() { return this.att.some((a) => a.jaw === 1); }
+  // a projectile through the brain of the living head ends it at once, and adrenaline cannot undo it
+  headshot(q) { const hp = this.head(); if (!q.org.in || !hp || q.org.host !== hp.label) return; this.brainDead = true; this.kill('HEADSHOT'); }
+  brainInPath(h, len) { const p = h.rest.clone(), vb = this.vox; for (let t = 0; t < len; t += .004) { p.addScaledVector(h.rdir, .004); const i = vb.vox(p); if (i < 0 || vb.sdf[i] >= 0) continue; const q = this.pieces.get(vb.label[i]); if (q?.org?.def.id === 'brain') { this.headshot(q); return; } } }
   kill(msg) { if (!this.alive) return; this.alive = false; this.deathT = this.G.time; this.cause = msg; this.G.onDeath(msg); }
   maybeGuts(h, c) {
     const lim = [60, 420, 1100]; if (this.guts.length >= 3 || this.gutN < lim[this.guts.length]) return;
