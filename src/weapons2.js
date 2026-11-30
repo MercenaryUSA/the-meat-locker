@@ -17,7 +17,8 @@ export const CATS = [
   ['Elements', ['flamer', 'acid', 'cryo', 'magma', 'laser', 'tesla', 'skylance']],
   ['Explosives', ['dynamite', 'boltgun', 'rocket', 'cluster', 'singularity']],
   ['Creatures', ['beetles', 'leeches', 'hornets', 'worm', 'slime', 'maw', 'vine']],
-  ['Infections', ['rot', 'hemo', 'tumor', 'spores', 'pump', 'adrenaline', 'loom']],
+  ['Infections', ['rot', 'hemo', 'tumor', 'spores']],
+  ['Medical', ['adrenaline', 'loom', 'pump']],
 ];
 
 function boom(W, p, r, k = 1) {

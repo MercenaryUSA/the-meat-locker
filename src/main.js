@@ -6,7 +6,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { Character } from './character.js';
-import { buildRoom, Splats } from './room.js';
+import { Splats } from './room.js';
+import { createStage, ENVS } from './environments.js';
 import { FX } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Weapons, LIST, CATS, SIGHT } from './weapons.js';
@@ -17,11 +18,6 @@ const $ = (i) => document.getElementById(i), V3 = THREE.Vector3;
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x060505); scene.fog = new THREE.FogExp2(0x0b0806, .035);
-{ // dim studio environment for reflections
-  const p = new THREE.PMREMGenerator(renderer), s = new THREE.Scene(); s.background = new THREE.Color(.018, .016, .015);
-  for (const [x, y, z, w, h, c, k] of [[0, 5, 1.5, 2.2, 2.2, 0xffd8a8, 9], [4, 3, -4, 1.6, 1, 0x80b8ff, 8], [-5, 2.5, 0, 1, 2.5, 0xff8a50, 1.2], [3, 1, -4, 1, 2, 0x30ff70, .5], [0, 2, 6, 5, 1.2, 0xffe2c8, .6]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: 2 })); m.position.set(x, y, z); m.lookAt(0, 1.2, 0); s.add(m); }
-  scene.environment = p.fromScene(s, .02).texture; scene.environmentIntensity = .75;
-}
 const camera = new THREE.PerspectiveCamera(38, 1, .05, 40); scene.add(camera);
 const G = { scene, camera, time: 0, cursor: new V3(0, 1.4, .2), down: false, shift: false, paused: true, stats: {}, audio: new GameAudio(), prevRay: new THREE.Ray(), q: [] };
 G.later = (f) => G.q.push(f);
@@ -60,7 +56,7 @@ const pick = (i) => { sel = (i + LIST.length) % LIST.length; G.w.select(LIST[sel
 const act = {
   KeyR: ['Regrow specimen', 'R', () => { saveBest(); G.w.up(); G.w.clearEnts(); G.ch.reset(); $('state').textContent = 'ALIVE'; $('dead').classList.remove('on'); G.audio.squish(.5); }],
   KeyC: ['Chains on/off', 'C', () => G.ch.toggleHang()], KeyX: ['Hose down room', 'X', () => { G.splats.clear(); G.fx.clear(); for (const d of G.w.discs) if (d.stuck) d.life = 0; lens.clearRect(0, 0, 4e3, 4e3); G.audio.loop('spray', true); setTimeout(() => G.audio.loop('spray', false), 500); }],
-  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => G.audio.toggle()], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
+  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => G.audio.toggle()], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], Escape: ['Main menu', 'Esc', () => { G.down = false; G.w.up(); G.audio.loop('saw', false); G.paused = true; saveBest(); $('call').classList.remove('on'); $('dead').classList.remove('on'); document.body.classList.add('nohud'); $('start').classList.remove('off'); $('start').inert = false; }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
 };
 addEventListener('keydown', (e) => { G.shift = e.shiftKey; if (e.code === 'KeyW' || e.code === 'ArrowUp') pan += .06; if (e.code === 'KeyS' || e.code === 'ArrowDown') pan -= .06; if (G.paused || $('age').open || e.repeat || e.ctrlKey || e.metaKey) return; if (act[e.code]) { e.preventDefault(); act[e.code][2](); } if (/^Digit\d$/.test(e.code)) { const c = LIST[sel].cat, k = first(c) + (+e.code[5] + 9) % 10; if (LIST[k]?.cat === c) pick(k); } if (e.code === 'Tab') { e.preventDefault(); goCat(LIST[sel].cat + (e.shiftKey ? -1 : 1)); } if (e.code === 'KeyQ') pick(sel - 1); if (e.code === 'KeyE') pick(sel + 1); });
 addEventListener('keyup', (e) => { G.shift = e.shiftKey; });
@@ -101,7 +97,7 @@ function tick(real) {
   ray.setFromCamera(ptr, camera); const h = G.paused ? null : G.ch.pick(ray.ray.origin, ray.ray.direction); if (h) { G.cursor.copy(h.point); lastD = h.t; } else G.cursor.copy(ray.ray.origin).addScaledVector(ray.ray.direction, lastD);
   sight(h, real);
   if (pressQ && !G.paused) { pressQ = false; G.w.press(h, ray.ray); } G.w.update(dt, h, ray.ray); G.w.updateDiscs(dt); G.prevRay.copy(ray.ray); for (const f of G.q.splice(0)) f();
-  G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time); hud(real);
+  G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time, G.paused ? camera.position : G.cursor); hud(real);
   comboT -= real; if (comboT < 0) comboN = Math.max(1, comboN - real * 4); lensT += real; if (lensT > .12) { lensT = 0; lens.globalCompositeOperation = 'destination-out'; lens.fillStyle = 'rgba(0,0,0,.035)'; lens.fillRect(0, 0, 4e3, 4e3); lens.globalCompositeOperation = 'source-over'; }
   grade.uniforms.t.value = G.time % 10; grade.uniforms.hit.value = shk; grade.uniforms.slow.value = 1 - G.ts; comp.render(real);
   // auto quality: step down once if the machine cannot keep up
@@ -110,13 +106,16 @@ function tick(real) {
 let now2 = 0, lastD = 3.5;
 async function boot() {
   await new Promise((r) => setTimeout(r, 60)); G.stats = { limbs: 0, bones: 0, blood: 0 };
-  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = buildRoom(scene, G.splats); hidden = G.room.hide; G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs();
+  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = createStage(scene, G.splats); hidden = G.room.hide; let envId = ENVS[0].id; try { envId = localStorage.meatEnv || envId; } catch { } G.room.set(envId); G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs();
   LIST.forEach((w, i) => { const b = document.createElement('button'); b.innerHTML = `<img src="${w.icon}" alt=""><span>${(i - first(w.cat) + 1) % 10}</span>`; b.title = w.name; b.setAttribute('aria-label', w.name); b.onclick = () => { pick(i); b.blur(); }; btns.push(b); $('ws').append(b); });
   CATS.forEach(([n], c) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { goCat(c); b.blur(); }; $('tabs').append(b); });
   for (const [code, [n, kk, f]] of Object.entries(act)) { const b = document.createElement('button'); b.id = 'a-' + code; b.append(n, Object.assign(document.createElement('b'), { textContent: kk })); b.onclick = () => { f(); b.blur(); }; $('act').append(b); }
-  size(); pick(LIST.findIndex((w) => w.id === 'cleaver')); G.ready = true; document.body.classList.add('nohud'); const go = $('go'); go.disabled = false; go.textContent = 'Enter the locker';
-  go.onclick = () => { G.audio.init(); G.paused = false; $('start').classList.add('off'); document.body.classList.remove('nohud'); go.blur(); };
+  size(); pick(LIST.findIndex((w) => w.id === 'cleaver')); G.ready = true; document.body.classList.add('nohud'); const go = $('go'); go.disabled = false;
+  const opts = ENVS.map((e) => { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'env', value: e.id, checked: e.id === G.room.current() }), n = document.createElement('b'), t = document.createElement('span'); n.textContent = e.name; t.textContent = e.tip; b.append(r, n, t); $('envs').append(b); return r; });
+  const label = () => { go.textContent = 'Enter the ' + ENVS.find((e) => e.id === G.room.current()).name.replace(/^The /, ''); };
+  $('envs').addEventListener('change', (e) => { const id = e.target.value; go.textContent = 'Building…'; go.disabled = true; setTimeout(() => { if (G.room.set(id)) { G.fx.clear(); for (const d of G.w.discs) if (d.stuck) d.life = 0; lens.clearRect(0, 0, 4e3, 4e3); try { localStorage.meatEnv = id; } catch { } } label(); go.disabled = false; }, 30); }); label(); $('envs').disabled = false;
+  go.onclick = () => { G.audio.init(); G.paused = false; $('start').classList.add('off'); $('start').inert = true; document.body.classList.remove('nohud'); go.blur(); };
   requestAnimationFrame((t) => { clock.t = t; frame(t); });
 }
-if (import.meta.env.DEV) Object.assign(window, { ORGANS, G, setPan: (p) => pan = p, pick: (i) => pick(i), THREE, tick, setView: (a, b, c) => { yaw = tyaw = a; pitch = tpitch = b; dist = tdist = c; }, setPtr: (x, y) => ptr.set(x, y), tgt });
+if (import.meta.env.DEV) Object.assign(window, { ENVS, ORGANS, G, setPan: (p) => pan = p, pick: (i) => pick(i), THREE, tick, setView: (a, b, c) => { yaw = tyaw = a; pitch = tpitch = b; dist = tdist = c; }, setPtr: (x, y) => ptr.set(x, y), tgt });
 boot().catch((e) => { $('go').textContent = 'Failed to start: ' + e.message; console.error(e); });
