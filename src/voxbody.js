@@ -198,7 +198,7 @@ export class VoxBody {
     this.orig = new Int8Array(N); this.boneD = new Int8Array(N).fill(127);
     this.owner = new Uint8Array(N); this.mat = new Uint8Array(N); this.label = new Uint8Array(N);
     this.blood = new Uint8Array(N); this.burn = new Uint8Array(N); this.bruise = new Uint8Array(N);
-    this.visit = new Uint8Array(N); this.frost = new Uint8Array(N); this.orgD = new Int8Array(N).fill(127); this.orgId = new Uint8Array(N);
+    this.visit = new Uint8Array(N); this.frost = new Uint8Array(N); this.rot = new Uint8Array(N); this.orgD = new Int8Array(N).fill(127); this.orgId = new Uint8Array(N);
     this.dirty = new Set(); this.stack = new Int32Array(1 << 19);
     this.build();
     this.sdf0 = this.sdf.slice();
@@ -242,7 +242,7 @@ export class VoxBody {
     }
   }
   fresh() {
-    this.sdf.set(this.sdf0); this.blood.fill(0); this.burn.fill(0); this.bruise.fill(0); this.frost.fill(0); this.label.fill(0);
+    this.sdf.set(this.sdf0); this.blood.fill(0); this.burn.fill(0); this.bruise.fill(0); this.frost.fill(0); this.rot.fill(0); this.label.fill(0);
     const tot = []; this.organVox = ORGANS.map(() => []); for (let i = 0; i < N; i++) if (this.sdf[i] < 0) { const o = this.orgId[i]; if (o) { this.label[i] = BASE + o - 1; this.organVox[o - 1].push(i); } else { this.label[i] = 1; tot.push(i); } }
     for (let i = 0; i < CX * CY * CZ; i++) this.dirty.add(i);
     return tot;
@@ -326,7 +326,7 @@ export class VoxBody {
     const [x0, x1, y0, y1, z0, z1] = this.range(p, r), front = []; let n = 0, cx = 0, cy = 0, cz = 0; this.hblock = 0;
     for (let z = z0; z <= z1; z++) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = idx(x, y, z), s = this.sdf[i], d = Math.hypot(OX + x * V - p.x, OY + y * V - p.y, OZ + z * V - p.z); if (d > r) continue;
-      for (const A of [this.blood, this.burn, this.bruise, this.frost]) if (A[i]) A[i] = Math.max(0, A[i] - 14);
+      for (const A of [this.blood, this.burn, this.bruise, this.frost, this.rot]) if (A[i]) A[i] = Math.max(0, A[i] - 14);
       if (s > this.sdf0[i] && (s < 0 ? this.label[i] === lab : this.touches(i, lab))) { const fl = s < 0 ? 0 : this.foreign(i, lab); if (fl) { this.hblock = fl; continue; } front.push(i); cx += OX + x * V; cy += OY + y * V; cz += OZ + z * V; }
     }
     this.hf = front.length > 3 ? new THREE.Vector3(cx, cy, cz).multiplyScalar(1 / front.length) : null;
@@ -409,15 +409,15 @@ export class VoxBody {
     for (let a = 0; a < 8; a++) for (let d = 1; d < 8; d <<= 1) { if (a & d) continue; const sa = s[c[a]], se = s[c[a | d]]; if ((sa < 0) === (se < 0)) continue; const t = sa / (sa - se); px += (a & 1) + (d === 1 ? t : 0); py += ((a >> 1) & 1) + (d === 2 ? t : 0); pz += ((a >> 2) & 1) + (d === 4 ? t : 0); n++; }
     if (n) { px /= n; py /= n; pz /= n; } else px = py = pz = .5;
     const X = OX + (x + px) * V, Y = OY + (y + py) * V, Z = OZ + (z + pz) * V;
-    let de = 0, od = 0, om = 0, bo = 0, bl = 0, bu = 0, br = 0, fr = 0, r = 0, g = 0, bb = 0, own = -1, ws = -1, mw = 0;
+    let de = 0, od = 0, om = 0, bo = 0, bl = 0, bu = 0, br = 0, fr = 0, rt = 0, r = 0, g = 0, bb = 0, own = -1, ws = -1, mw = 0;
     for (let k = 0; k < 8; k++) {
       const j = c[k], w = (k & 1 ? px : 1 - px) * (k & 2 ? py : 1 - py) * (k & 4 ? pz : 1 - pz); de += this.orig[j] * w; od += this.orgD[j] * w; bo += this.boneD[j] * w;
-      bl += this.blood[j]; bu += this.burn[j]; br += this.bruise[j]; fr += this.frost[j];
+      bl += this.blood[j]; bu += this.burn[j]; br += this.bruise[j]; fr += this.frost[j]; rt += this.rot[j];
       if (s[j] < 0) { const m = this.mat[j] === 1 ? 0 : this.mat[j], C = MATCOL[m]; r += C[0]; g += C[1]; bb += C[2]; mw++; if (w >= ws) { ws = w; own = this.owner[j]; om = this.orgId[j] ? this.mat[j] : 0; } }
     }
     if (own < 0) { own = this.owner[i]; [r, g, bb] = MATCOL[0]; mw = 1; }
     const nn = this.grad(X, Y, Z, NV), id = b.pos.length / 3; b.pos.push(X, Y, Z); b.nor.push(nn.x, nn.y, nn.z);
-    b.org.push(om); if (om) { de = od; [r, g, bb] = MATCOL[om]; mw = 1; } b.data.push(-de / 2000, bo / 2000); b.paint.push(bl / 2040, bu / 2040, br / 2040, fr / 2040); b.inner.push(r / mw, g / mw, bb / mw);
+    b.org.push(om, rt / 2040); if (om) { de = od; [r, g, bb] = MATCOL[om]; mw = 1; } b.data.push(-de / 2000, bo / 2000); b.paint.push(bl / 2040, bu / 2040, br / 2040, fr / 2040); b.inner.push(r / mw, g / mw, bb / mw);
     this.weights(X, Y, Z, own, WT); b.si.push(WT.i[0], WT.i[1], WT.i[2], WT.i[3]); b.sw.push(WT.w[0], WT.w[1], WT.w[2], WT.w[3]);
     b.map[mi] = id; return id;
   }

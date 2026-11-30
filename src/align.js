@@ -27,6 +27,9 @@ export const POSE = {
   winch: { basis: (f) => [f.d.clone(), f.w.clone(), f.d.clone().cross(f.w)], c: [.04, 0, 0], sink: .01, hover: .05 },
   dynamite: { basis: edge, c: [0, 0, -.03], sink: 0, hover: .06 },
   pump: { basis: needle, c: [0, -.17, 0], sink: .05, hover: .03, hold: 1 },
+  rot: { basis: needle, c: [0, -.135, 0], sink: .03, hover: .05, hold: 1 },
+  hemo: { basis: needle, c: [0, -.135, 0], sink: .03, hover: .05, hold: 1 },
+  tumor: { basis: needle, c: [0, -.135, 0], sink: .03, hover: .05, hold: 1 },
   adrenaline: { basis: needle, c: [0, -.135, 0], sink: .03, hover: .05, hold: 1 },
   garrote: { ring: 1 },
 };

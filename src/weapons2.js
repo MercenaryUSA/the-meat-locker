@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { BONES, ADJ, ragged } from './voxbody.js';
 import { mk } from './weapons.js';
+import { BIO } from './weapons3.js';
 const V3 = THREE.Vector3, rnd = (a, b) => a + Math.random() * (b - a), UP = new V3(0, 1, 0), DOWN = new V3(0, -1, 0), HP = Math.PI / 2, ONE = new V3(1, 1, 1), Z = new V3(0, 0, 1);
 const rv = (k) => new V3(rnd(-k, k), rnd(-k, k), rnd(-k, k));
 const basic = (r, g, b, o = {}) => new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), ...o });
@@ -14,7 +15,8 @@ export const CATS = [
   ['Guns', ['pistol', 'shotgun', 'minigun', 'railgun', 'harpoon', 'thunder']],
   ['Elements', ['flamer', 'acid', 'cryo', 'magma', 'laser', 'tesla', 'skylance']],
   ['Explosives', ['dynamite', 'boltgun', 'rocket', 'cluster', 'singularity']],
-  ['Biological', ['beetles', 'pump', 'adrenaline', 'loom']],
+  ['Creatures', ['beetles', 'leeches', 'hornets', 'worm', 'slime', 'maw', 'vine']],
+  ['Infections', ['rot', 'hemo', 'tumor', 'spores', 'pump', 'adrenaline', 'loom']],
 ];
 
 function boom(W, p, r, k = 1) {
@@ -142,3 +144,4 @@ export const EXTRA = {
     hold(W, h, ray, dt, S) { const { G } = W, { ch, fx } = G, m = W.muzzle(), e = G.cursor.clone(); if (Math.random() < .5) fx.tracer(m, e, 0x50ff60, .003, .03); if (!h || W.acc < .04) return; W.acc = 0; fx.sparks(h.point, h.normal, 2, 1, [.4, 2, .6]); const p = h.piece; for (let i = 0; i < 4; i++) { const vb = ch.vox; if (S.lab !== p.label) S.c = null; S.lab = p.label; vb.heal(S.c || h.rest, .1, .006, p.label, p.vox); const q = vb.hblock && ch.pieces.get(vb.hblock); if (q && !q.org && q.vox.length < p.vox.length) { for (const b of q.bodies) if (b) { fx.sparks(b.p, UP, 14, 2, [.4, 2, .6]); fx.smoke(b.p, .12, 0x305838, .3); } ch.removePiece(q); ch.rewire(); } S.c = vb.hf ? vb.hf.clone() : null; } S.p = p; S.n = (S.n || 0) + 1; if (S.n % 12 === 0) { p.rebuild = true; p.check = true; } if (Math.random() < .3) G.audio.heal(); ch.em = ch.em.filter((x) => x.label !== p.label || x.rest.distanceTo(h.rest) > .08); ch.acid = ch.acid.filter((x) => x.rest.distanceTo(h.rest) > .09); if (ch.alive) ch.blood = Math.min(5.5, ch.blood + .01); for (const [i, v] of ch.lostMat.entries()) ch.lostMat[i] = v * .996; },
     up(W, S) { if (S.p) { S.p.rebuild = true; S.p.check = true; S.p = null; } } },
 };
+Object.assign(EXTRA, BIO);

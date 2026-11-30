@@ -49,7 +49,7 @@ const CD = { knife: 0, cleaver: .34, sledge: .55, pistol: .3, shotgun: .75, mini
 for (const [id, e] of Object.entries(EXTRA)) { if (e.gun) { GUN[id] = 1; MUZ[id] = e.muz; } if (e.cd) CD[id] = e.cd; }
 
 // crosshair: base gap in px, and how far recoil opens it
-export const SIGHT = { pistol: [5, 14], shotgun: [17, 18], minigun: [10, 10], nailgun: [6, 8], saw: [9, 10], flamer: [18, 0], acid: [12, 0], laser: [3, 0], tesla: [10, 0], railgun: [4, 22], harpoon: [6, 12], thunder: [24, 20], cryo: [14, 0], magma: [12, 8], boltgun: [5, 12], rocket: [14, 16], loom: [10, 0], throwknife: [7, 0], cluster: [14, 0], skylance: [8, 0] };
+export const SIGHT = { pistol: [5, 14], shotgun: [17, 18], minigun: [10, 10], nailgun: [6, 8], saw: [9, 10], flamer: [18, 0], acid: [12, 0], laser: [3, 0], tesla: [10, 0], railgun: [4, 22], harpoon: [6, 12], thunder: [24, 20], cryo: [14, 0], magma: [12, 8], boltgun: [5, 12], rocket: [14, 16], loom: [10, 0], throwknife: [7, 0], cluster: [14, 0], skylance: [8, 0], spores: [9, 12] };
 
 export class Weapons {
   constructor(G) {

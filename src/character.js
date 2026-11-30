@@ -342,7 +342,7 @@ export class Character {
       for (const p of this.pieces.values()) if (!out.has(p.label) && p.meshes.has(ci)) { const m = p.meshes.get(ci); this.root.remove(m); m.geometry.dispose(); p.meshes.delete(ci); }
       for (const [lab, b] of out) {
         const p = this.pieces.get(lab); if (!p) continue; const g = new THREE.BufferGeometry(), f = (n, a, k) => g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(a), k));
-        f('position', b.pos, 3); f('normal', b.nor, 3); f('aData', b.data, 2); f('aPaint', b.paint, 4); f('aInner', b.inner, 3); f('aOrg', b.org, 1); f('skinWeight', b.sw, 4); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(b.si), 4)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.ind), 1));
+        f('position', b.pos, 3); f('normal', b.nor, 3); f('aData', b.data, 2); f('aPaint', b.paint, 4); f('aInner', b.inner, 3); f('aOrg', b.org, 2); f('skinWeight', b.sw, 4); g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint16Array(b.si), 4)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.ind), 1));
         let m = p.meshes.get(ci); if (m) { m.geometry.dispose(); m.geometry = g; } else { m = new THREE.SkinnedMesh(g, this.mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.bind(p.skeleton, new THREE.Matrix4()); p.meshes.set(ci, m); this.root.add(m); }
         if (p.org) m.visible = p.org.vis = this.opened || !p.org.in;
       }
