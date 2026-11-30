@@ -64,8 +64,9 @@ export class Character {
     this.world.onImpact = (b, p, v) => { if (b.mass > 1) G.audio.thud(Math.min(1, v / 7)); if (v > 2.5) { G.fx.spray(p, a1.set(0, 1, 0), 4, 1.5); if (b.piece && v > 4) this.vox.paint(b.toRest(p, a2), .06, 'bruise', 70); } };
     this.makeParts(); this.reset();
   }
-  // rebuild the specimen with or without clothing
-  setMature(on) { this.vox = new VoxBody(on); this.mat.userData.u.uMature.value = on ? 1 : 0; this.matTotal = new Array(NM).fill(0); this.reset(); }
+  // rebuild the specimen: sex 'm' or 'f', clothed or not
+  setMature(on) { this.setBody(this.vox.sex, on); }
+  setBody(sex, on) { this.vox = new VoxBody(on, sex); const u = this.mat.userData.u; u.uMature.value = on ? 1 : 0; u.uFemale.value = sex === 'f' ? 1 : 0; this.G.audio.pitch = sex === 'f' ? 1.72 : 1; this.teethScale = sex === 'f' ? .9 : 1; this.matTotal = new Array(NM).fill(0); this.reset(); }
   makeParts() {
     const skin = new THREE.MeshPhysicalMaterial({ color: 0x8d5946, roughness: .5, sheen: .4, sheenColor: new THREE.Color(.5, .12, .07) }); this.lidMat = skin;
     const eyeM = new THREE.MeshPhysicalMaterial({ color: 0xe9e0d2, roughness: .12, clearcoat: 1, clearcoatRoughness: .03 });
@@ -114,6 +115,7 @@ export class Character {
       const r = c.rope = new Rope(16, 2.1, c.anchor, p.body(c.s > 0 ? 6 : 9).toWorld(c.rest, new V3())); r.fix0 = (o) => o.copy(c.anchor); r.damp = 3; r.it = 6; w.ropes.push(r);
       c.len = 1.9; c.tether = { body: null, rest: c.rest, anchor: c.anchor, len: 2.2, tension: 0 }; w.tethers.push(c.tether); c.on = true; c.want = 2.2;
     }
+    if (this.vox.sex === 'f') this.makePonytail();
     this.rewire(); this.processDirty(1e9);
   }
   attach(a) { a.matrix = null; if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
@@ -154,7 +156,7 @@ export class Character {
     for (const t of this.targets()) {
       q.copy(t.body.p).sub(c); const A = q.dot(w), B = q.dot(d), D = q.dot(n), R = t.body.rad; if (Math.abs(D) > R || Math.abs(A) > hw + R || Math.abs(B) > hd + R) continue;
       const near = t.body.p.clone().addScaledVector(n, -D), rc = t.body.toRest(near, new V3()), C = t.body.toRest(c, new V3()), W = t.body.dirToRest(w, new V3()), E = t.body.dirToRest(d, new V3()), N = t.body.dirToRest(n, new V3()); t.rdir = E;
-      const st = this.damage(t, (x, y, z) => { x -= C.x; y -= C.y; z -= C.z; return Math.max(Math.abs(x * W.x + y * W.y + z * W.z) - hw, Math.abs(x * E.x + y * E.y + z * E.z) - hd, Math.abs(x * N.x + y * N.y + z * N.z) - ht); }, rc, Math.min(R, .32), { noOrg: 1, owners: t.owners, bleed: .9, ...o }); tot += st.n;
+      const st = this.damage(t, (x, y, z) => { x -= C.x; y -= C.y; z -= C.z; return Math.max(Math.abs(x * W.x + y * W.y + z * W.z) - hw, Math.abs(x * E.x + y * E.y + z * E.z) - hd, Math.abs(x * N.x + y * N.y + z * N.z) - ht); }, rc, Math.min(R, .32), { noOrg: 1, owners: !t.piece.org && t.own <= 4 ? [...new Set([...t.owners, ...ADJ[t.own].filter((k) => k <= 4)])] : t.owners, bleed: .9, ...o }); tot += st.n;
     }
     return tot;
   }
@@ -269,8 +271,23 @@ export class Character {
   headshot(q) { const hp = this.head(); if (!q.org.in || !hp || q.org.host !== hp.label) return; this.brainDead = true; this.kill('HEADSHOT'); }
   brainInPath(h, len) { const p = h.rest.clone(), vb = this.vox; for (let t = 0; t < len; t += .004) { p.addScaledVector(h.rdir, .004); const i = vb.vox(p); if (i < 0 || vb.sdf[i] >= 0) continue; const q = this.pieces.get(vb.label[i]); if (q?.org?.def.id === 'brain') { this.headshot(q); return; } } }
   kill(msg) { if (!this.alive) return; this.alive = false; this.deathT = this.G.time; this.cause = msg; this.G.onDeath(msg); }
+  ropeMesh(R, K, mat) {
+    const geo = new THREE.BufferGeometry(), idx = [], uv = new Float32Array((K + 1) * (R + 1) * 2);
+    for (let i = 0; i <= K; i++) for (let j = 0; j <= R; j++) { uv[(i * (R + 1) + j) * 2] = i / K; uv[(i * (R + 1) + j) * 2 + 1] = j / R; if (i < K && j < R) { const q = i * (R + 1) + j; idx.push(q, q + 1, q + R + 1, q + 1, q + R + 2, q + R + 1); } }
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((K + 1) * (R + 1) * 3), 3)); geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array((K + 1) * (R + 1) * 3), 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; this.root.add(mesh); return mesh;
+  }
+  // hair tied at the back of the head: a rope that swings, rests on the body, and falls if its root is destroyed
+  makePonytail() {
+    if (!this.hairMat) { this.hairMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .42, sheen: .5, sheenColor: new THREE.Color(.35, .16, .08), sheenRoughness: .4 }); this.hairMat.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvH=uv;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vH;float hq(float x){return fract(sin(x*91.7)*437.5);}').replace('#include <color_fragment>', `float hx=vH.y*46.+sin(vH.x*7.)*.8;float hs=mix(hq(floor(hx)),hq(floor(hx)+1.),fract(hx));diffuseColor.rgb=mix(vec3(.02,.01,.007),vec3(.085,.038,.02),hs)*(1.-.35*smoothstep(.06,.0,abs(vH.x-.07)));if(vH.x>.045&&vH.x<.085)diffuseColor.rgb=vec3(.16,.02,.03);`); }; this.hairMat.customProgramCacheKey = () => 'hair'; }
+    const a = { rest: new V3(0, 1.715, -.128), r: .03, flesh: 1 }; if (!this.resolve(a)) return; const w = this.worldOf(a), rope = new Rope(13, .42, w, w.clone().add(a1.set(0, -.4, -.06))); rope.r = .014; rope.damp = 2.2; rope.it = 4; const q = new V3(), g = new V3();
+    const item = { rope, a, hair: true, born: -99, R: 12, K: 30, seed: 0, mesh: this.ropeMesh(12, 30, this.hairMat) };
+    rope.fix0 = (o) => { const b = item.a && this.bodyOf(item.a); if (!b) return; b.toWorld(item.a.rest, o); for (let i = 1; i < 5; i++) { q.set(0, 1.715 - i * i * .009, -.128 - i * .026); b.toWorld(q, g); rope.p[i].lerp(g, [0, .5, .22, .08, .03][i]); } };
+    rope.collide = (p) => { const pc = item.a && this.pieces.get(item.a.label); if (!pc) return; for (const bone of [4, 3, 2, 1]) { const b = pc.bodies[bone]; if (!b || b.p.distanceToSquared(p) > .09) continue; b.toRest(p, q); const s = this.vox.at(q.x, q.y, q.z, this.vox.orig) / 2000; if (s > .016 || s < -.05) continue; const h = .012, f = (x, y, z) => this.vox.at(x, y, z, this.vox.orig); g.set(f(q.x + h, q.y, q.z) - f(q.x - h, q.y, q.z), f(q.x, q.y + h, q.z) - f(q.x, q.y - h, q.z), f(q.x, q.y, q.z + h) - f(q.x, q.y, q.z - h)); if (g.lengthSq() > 1e-4) p.addScaledVector(g.normalize().applyQuaternion(b.q), Math.min(.006, .016 - s)); } };
+    this.world.ropes.push(rope); this.guts.push(item);
+  }
   maybeGuts(h, c) {
-    const lim = [60, 420, 1100]; if (this.guts.length >= 3 || this.gutN < lim[this.guts.length]) return;
+    const lim = [60, 420, 1100], have = this.guts.filter((g) => !g.hair).length; if (have >= 3 || this.gutN < lim[have]) return;
     const n = 34, len = rnd(.8, 1.25), rest = new V3(rnd(-.03, .03), 1.06 + rnd(-.03, .05), .02), a = { rest, r: .06 }; if (!this.resolve(a)) return;
     const w0 = this.worldOf(a), w1 = h.body.toWorld(c, new V3()), out = w1.clone().sub(w0).normalize(); const rope = new Rope(n, len, w0, w1.clone().addScaledVector(out, .1)); rope.r = .015; rope.damp = 4; rope.it = 4; 
     rope.v.forEach((v, i) => v.copy(out).multiplyScalar(.9 + Math.random() * .5).add(a1.set(rnd(-.4, .4), rnd(-.2, .4), rnd(-.4, .4)))); this.world.ropes.push(rope);
@@ -285,7 +302,7 @@ export class Character {
       const { R, K, rope } = g, P = g.mesh.geometry.attributes.position, N = g.mesh.geometry.attributes.normal, curve = new THREE.CatmullRomCurve3(rope.p); let up = new V3(.3, .2, 1).normalize();
       for (let i = 0; i <= K; i++) {
         const t = i / K; curve.getPoint(t, a1); curve.getPoint(Math.min(1, t + .01), a2); curve.getPoint(Math.max(0, t - .01), a3); a2.sub(a3).normalize(); up.addScaledVector(a2, -a2.dot(up)); if (up.lengthSq() < 1e-5) up.set(a2.y, -a2.x, .1); up.normalize(); a3.crossVectors(a2, up);
-        const rr = (.0125 + .003 * Math.sin(t * 95 + g.seed) + .0015 * Math.sin(t * 41)) * Math.min(1, 12 * (1 - t) + .25);
+        const rr = g.hair ? (.011 + .017 * Math.sin(Math.min(1, t * 1.25 + .12) * 2.6)) * Math.min(1, 7 * (1 - t) + .06) * (t < .1 ? .55 + 4.5 * t : 1) : (.0125 + .003 * Math.sin(t * 95 + g.seed) + .0015 * Math.sin(t * 41)) * Math.min(1, 12 * (1 - t) + .25);
         for (let j = 0; j <= R; j++) { const th = j / R * Math.PI * 2, c = Math.cos(th), s = Math.sin(th), k = i * (R + 1) + j, nx = up.x * c + a3.x * s, ny = up.y * c + a3.y * s, nz = up.z * c + a3.z * s; N.setXYZ(k, nx, ny, nz); P.setXYZ(k, a1.x + nx * rr, Math.max(.004, a1.y + ny * rr), a1.z + nz * rr); }
       }
       P.needsUpdate = N.needsUpdate = true; if (this.G.time - g.born < 8 && Math.random() < .25) this.G.fx.drip(rope.p[rope.n - 1 - (Math.random() * 6 | 0)]);
@@ -423,7 +440,7 @@ export class Character {
       if (a.tick && a.tick(a, dt) === false) { a.dead = true; this.root.remove(a.obj); }
     }
     if (this.att.some((a) => a.dead)) this.att = this.att.filter((a) => !a.dead);
-    this.acheck = (this.acheck || 0) - dt; if (this.acheck < 0) { this.acheck = .25; if (this.att.some((a) => !a.dead && vb.nearSolid(a.rest, a.r || .02) < 0)) this.rewire(); if (this.chains.some((c) => c.on && vb.nearSolid(c.rest, .03) < 0)) this.rewire(); }
+    this.acheck = (this.acheck || 0) - dt; if (this.acheck < 0) { this.acheck = .25; if (this.att.some((a) => !a.dead && vb.nearSolid(a.rest, a.r || .02) < 0)) this.rewire(); if (this.chains.some((c) => c.on && vb.nearSolid(c.rest, .03) < 0)) this.rewire(); if (this.guts.some((g) => g.hair && g.a && vb.nearSolid(g.a.rest, .026, 0, true) < 0)) { for (const g of this.guts) if (g.hair) { g.a = null; g.rope.fix0 = null; } } }
     this.updateChains(); this.updateGuts();
     this.processDirty(this.flush ? 60 : 6); this.flush = false;
   }
