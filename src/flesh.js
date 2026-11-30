@@ -1,0 +1,111 @@
+import * as THREE from 'three';
+
+export const NOISE = /* glsl */`
+float h31(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
+ mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+float fbm(vec3 p){return vn(p)*.5+vn(p*2.03+7.1)*.27+vn(p*4.1+3.7)*.15+vn(p*8.3+1.3)*.08;}
+vec3 bumpN(vec3 sp,vec3 sn,float h,float fd){vec3 sx=dFdx(sp),sy=dFdy(sp);vec3 r1=cross(sy,sn),r2=cross(sn,sx);float det=dot(sx,r1)*fd;
+ float hx=dFdx(h),hy=dFdy(h);vec3 g=sign(det)*(hx*r1+hy*r2);return normalize(abs(det)*sn-g);}
+`;
+
+export function fleshMaterial() {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, metalness: 0, clearcoat: 1, clearcoatRoughness: .16, sheen: .15, sheenColor: new THREE.Color(.5, .12, .07), sheenRoughness: .5, specularIntensity: .6 });
+  m.userData.u = { uT: { value: 0 }, uPallor: { value: 0 }, uShock: { value: 0 } };
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, m.userData.u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+vData=aData; vPaint=aPaint; vInner=aInner; vRest=position;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock; ${NOISE}
+float gH,gWet,gRough,gEmb; vec3 gSSS;
+float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,w)/dot(v,v),0.,1.));}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+ vec3 p=vRest; vec3 mp=vec3(abs(p.x),p.yz);
+ float n=fbm(p*42.), n2=fbm(p*150.+5.), big=fbm(p*11.+2.);
+ float depth=vData.x+(n-.5)*.0022;
+ // ---- skin
+ vec3 skin=mix(vec3(.63,.42,.325),vec3(.70,.50,.40),big);
+ skin=mix(skin,vec3(.62,.27,.21),smoothstep(.45,.75,n)*.32);
+ float vein=1.-smoothstep(.0,.05,abs(fbm(p*20.+9.)-.5)); skin=mix(skin,vec3(.36,.34,.42),vein*.12);
+ float pore=vn(p*900.); skin*=.93+.1*pore;
+ float nip=1.-smoothstep(.009,.013,length(mp.xy-vec2(.098,1.352))+ (p.z<0.?1.:0.)); skin=mix(skin,vec3(.42,.2,.16),nip*.75);
+ // face
+ skin*=vec3(.52,.5,.49);
+ float isHead=step(1.56,p.y)*step(mp.x,.14);
+ if(isHead>.5){
+  float lip=1.-smoothstep(.007,.011,min(capD(p,vec3(-.02,1.623,.082),vec3(.02,1.623,.082)),capD(p,vec3(-.016,1.607,.083),vec3(.016,1.607,.083))));
+  skin=mix(skin,vec3(.25,.085,.075),lip*.7*(1.-uPallor*.7));
+  float eye=1.-smoothstep(.013,.03,length((mp-vec3(.033,1.672,.08))*vec3(.8,1.1,.6))); skin=mix(skin,vec3(.14,.06,.06),eye*.6);
+  float cheek=1.-smoothstep(.01,.045,length(mp-vec3(.045,1.645,.075))); skin=mix(skin,vec3(.36,.14,.10),cheek*.35);
+  float nose=1.-smoothstep(.005,.025,length(p-vec3(0,1.65,.112))); skin=mix(skin,vec3(.36,.13,.10),nose*.4);
+  float strand=vn(vec3(p.x*700.,p.y*320.,p.z*700.));
+  float brow=1.-smoothstep(.004,.0085,capD(mp,vec3(.014,1.698,.094),vec3(.049,1.704,.073))+strand*.003); skin=mix(skin,vec3(.07,.045,.035),brow*.9);
+  float scalp=smoothstep(0.,.012,(p.y-1.735)+( .035-p.z)*.42+(n-.5)*.012)*step(p.z,.085);
+  scalp*=1.-smoothstep(.062,.07,mp.x)*step(p.y,1.705)*step(-.04,p.z);
+  scalp*=step(1.60,p.y+ .25*max(0.,-p.z));
+  skin=mix(skin,vec3(.075,.055,.048),scalp*(.55+.4*strand));
+  float beard=(1.-smoothstep(1.612,1.640,p.y+(n-.5)*.02))*smoothstep(-.03,.02,p.z)*smoothstep(1.545,1.57,p.y);
+  skin=mix(skin,vec3(.10,.07,.06),beard*(.28+.35*strand)*(1.-lip));
+ }
+ float nail=0.;
+ skin=mix(skin,vec3(dot(skin,vec3(.38)))*vec3(.98,1.02,1.08),uPallor*.72);
+ // ---- trousers: torn canvas
+ float hem=.64+.035*fbm(vec3(p.x*30.,1.,p.z*30.))+.04*step(0.,p.x);
+ float arms=step(.25,mp.x); float cloth=step(hem,p.y)*step(p.y,1.035+.006*sin(p.x*9.))*(1.-arms);
+ float weave=.5+.5*sin(p.x*900.+p.z*700.)*sin(p.y*900.);
+ float tear=smoothstep(.70,.72,fbm(p*26.+20.)); cloth*=1.-tear;
+ vec3 clothC=mix(vec3(.085,.08,.07),vec3(.17,.15,.12),big)*(.75+.25*weave)*(.6+.6*n);
+ float belt=step(1.012,p.y)*cloth; clothC=mix(clothC,vec3(.045,.028,.018),belt);
+ // ---- wound layers
+ float inS=smoothstep(.0022,.0034,depth);
+ vec3 fat=mix(vec3(.42,.2,.09),vec3(.36,.1,.07),n);
+ float fib=vn(vec3(p.x*260.,p.y*70.,p.z*260.))*.6+vn(vec3(p.x*600.,p.y*160.,p.z*600.))*.4;
+ vec3 musc=vInner*mix(.45,1.25,fib)*(.75+.5*n2);
+ float inM=smoothstep(.005,.0085,depth);
+ vec3 inner=mix(fat,musc,inM);
+ float bone=1.-smoothstep(-.0004,.0011,vData.y+(n2-.5)*.0012);
+ vec3 boneC=mix(vec3(.5,.41,.27),vec3(.36,.24,.14),n)*(.8+.3*n2); boneC=mix(boneC,vec3(.5,.06,.04),smoothstep(.45,.75,big*.6+n*.5)*.55);
+ inner=mix(inner,boneC,bone);
+ vec3 surf=mix(skin,clothC,cloth);
+ // bruise
+ float br=vPaint.z*(.65+.7*n)*(1.-cloth); surf=mix(surf,mix(vec3(.42,.2,.23),vec3(.14,.05,.13),smoothstep(.25,.9,br)),smoothstep(.04,.6,br)*.85);
+ vec3 col=mix(surf,inner,inS);
+ float edge=smoothstep(.0012,.0024,depth)*(1.-smoothstep(.0028,.0046,depth)); col=mix(col,vec3(.34,.03,.025),edge*.8);
+ // blood film
+ float b=vPaint.x+(n-.5)*.35+(n2-.5)*.18; float bm=smoothstep(.2,.36,b)*step(.01,vPaint.x);
+ vec3 bc=mix(vec3(.30,.012,.010),vec3(.085,.0,.002),smoothstep(.35,.95,b));
+ col=mix(col,bc,bm*mix(.9,.62,inS)*mix(1.,.72,bone*inS)*mix(1.,.85,cloth));
+ // char
+ float bu=vPaint.y+(n-.5)*.4; float cm=smoothstep(.16,.62,bu)*step(.01,vPaint.y);
+ float crack=1.-smoothstep(.0,.07,abs(fbm(p*38.)-.5));
+ col=mix(col,mix(vec3(.16,.05,.03),vec3(.012,.01,.009),smoothstep(.3,.7,bu)),cm*.96); col=mix(col,vec3(.28,.04,.02),cm*crack*.5*(1.-smoothstep(.75,1.,bu)));
+ gEmb=crack*smoothstep(.85,1.05,vPaint.y+(n-.5)*.15)*(.5+.5*sin(uT*3.+n*20.));
+ float fm=smoothstep(.12,.6,vPaint.w+(n-.5)*.3)*step(.01,vPaint.w); col=mix(col,mix(vec3(.07,.15,.24),vec3(.2,.32,.42),smoothstep(.4,.62,n+n2*.3)),fm*.82);
+ gWet=max(bm*(1.-.4*cloth),inS*.85)*(1.-cm*.75);
+ gRough=mix(mix(.56-.1*pore,.92,cloth),.34,inS); gRough=mix(gRough,.24,bm*(1.-.5*cloth)); gRough=mix(gRough,.9,cm); gRough=mix(gRough,.22+.4*n2,fm); gWet=max(gWet,fm*.8);
+ gH=pore*.00022*(1.-inS)+n2*.00022*(1.-inS)+(cloth*weave*.0005+cloth*.004*big)*(1.-inS)+inS*(fib*.0028*inM*(1.-bone)+n2*.0018+n*.003)+bm*.0012+fm*n*.003+cm*(n*.004-crack*.002)-(vein*-.00008)*(1.-inS);
+ gSSS=mix(vec3(.5,.10,.05),vec3(.45,.02,.015),inS)*(1.-cloth*(1.-inS))*(1.-cm)*(1.-bone*inS*.8)*(1.-bm*.5);
+ diffuseColor.rgb=col;
+}`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gRough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal=bumpN(-vViewPosition,normal,gH,faceDirection);`)
+      .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+clearcoatNormal=normalize(mix(nonPerturbedNormal,normal,.55));`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+material.clearcoat=gWet*.95; material.sheenColor*=(1.-gWet);`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_SPOT_LIGHTS > 0
+ { vec3 ld=normalize(spotLights[0].position-geometryPosition); float w=dot(geometryNormal,ld); float wrap=smoothstep(-.55,.15,w)*(1.-smoothstep(.0,.45,w)); reflectedLight.directDiffuse+=gSSS*wrap*.16; }
+#endif
+ reflectedLight.indirectDiffuse+=gSSS*pow(1.-saturate(dot(normal,geometryViewDir)),3.)*.06;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance+=vec3(1.6,.32,.03)*gEmb+vec3(.15,.35,1.)*uShock*pow(1.-abs(dot(normalize(vNormal),normalize(vViewPosition))),2.);`);
+  };
+  return m;
+}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Meat Locker</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#050404;color:#d8cdbb;font:13px/1.4 "Bahnschrift","DIN Alternate","Roboto Condensed",sans-serif;user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:none;touch-action:none}
+#lens{position:fixed;inset:0;pointer-events:none;width:100%;height:100%}
+.hud{position:fixed;pointer-events:none;text-shadow:0 1px 3px #000;transition:opacity .25s}.nohud .hud{opacity:0}
+#tl{left:26px;top:22px;width:250px}#tl h1{font-size:12px;letter-spacing:.3em;font-weight:600;color:#a9987e;display:flex;justify-content:space-between}
+#state{color:#d43a26}#ecg{display:block;width:250px;height:54px;margin:8px 0 6px;border-bottom:1px solid #5a4a3a66}
+.bar{height:5px;background:#0009;margin:3px 0 8px;position:relative}.bar i{position:absolute;inset:0;transform-origin:left;background:#b3170f}.bar.p i{background:#d99a2b}
+.lb{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.12em;color:#9c8d77}
+#tr{right:26px;top:20px;text-align:right}#score{font-size:44px;line-height:1;font-weight:700;color:#efe4d0;font-variant-numeric:tabular-nums}
+#stats{margin-top:8px;font-size:12px;letter-spacing:.06em;color:#a9987e;font-variant-numeric:tabular-nums}#combo{font-size:17px;color:#d99a2b;height:24px}
+#call{left:0;right:0;top:15%;text-align:center;font-weight:800;font-size:clamp(34px,6vw,84px);letter-spacing:.04em;color:#c8180e;opacity:0;font-family:"Impact","Haettenschweiler","Bahnschrift",sans-serif}
+#call.on{animation:pop 1.5s cubic-bezier(.1,.9,.2,1)}@keyframes pop{0%{opacity:0;transform:scale(1.7)}9%{opacity:1;transform:scale(1)}70%{opacity:1}100%{opacity:0;transform:scale(.98)}}
+#bar{left:0;right:0;bottom:0;padding:34px 12px 12px;display:flex;flex-direction:column;align-items:center;background:linear-gradient(#0000,#000c);pointer-events:none}
+#wn{font-size:19px;font-weight:600;color:#efe4d0}#wt{font-size:12px;color:#a9987e;margin-bottom:7px}
+#ws{display:flex;gap:3px;pointer-events:auto;max-width:100%;overflow-x:auto;padding-bottom:2px}#ws button[hidden]{display:none}#tabs{display:flex;gap:2px;pointer-events:auto;margin-bottom:5px;max-width:100%;overflow-x:auto}#tabs button{background:#0e0c0ac0;border:0;border-bottom:2px solid transparent;color:#a9987e;font:inherit;padding:5px 13px;cursor:pointer;white-space:nowrap}#tabs button:hover{color:#efe4d0}#tabs button.on{color:#efe4d0;border-color:#d43a26}#tabs button:focus-visible{outline:2px solid #d99a2b;outline-offset:-2px}.nohud #tabs,.nohud #ws,.nohud #act{pointer-events:none}
+#ws button{flex:0 0 auto;width:clamp(42px,5vw,66px);aspect-ratio:1;background:#0e0c0ad0;border:1px solid #3a3026;padding:0;position:relative;cursor:pointer;transition:background .12s}
+#ws button:hover{background:#2a1f16e0}#ws button.on{background:#5c120cdd;border-color:#d43a26}#ws button:focus-visible,#act button:focus-visible,#go:focus-visible{outline:2px solid #d99a2b;outline-offset:1px}
+#ws img{width:100%;height:100%;display:block;pointer-events:none}#ws span{position:absolute;left:4px;top:1px;font-size:10px;color:#9c8d77}
+#act{right:26px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:5px;pointer-events:auto}
+#act button{background:#0e0c0ab8;border:1px solid #3a3026;color:#d8cdbb;font:inherit;padding:8px 11px;text-align:right;cursor:pointer}#act button:hover{background:#2a1f16}#act button b{color:#d99a2b;margin-left:9px;font-weight:600}
+#dead{left:0;right:0;top:27%;text-align:center;font-size:16px;color:#d8cdbb;opacity:0;transition:opacity .5s}#dead.on{opacity:1}#dead b{color:#d99a2b}
+#start{position:fixed;inset:0;display:grid;place-items:end start;padding:7vh 7vw;background:linear-gradient(80deg,#050302f2 8%,#0503028c 48%,#0000 78%);transition:opacity .7s;z-index:5}
+#start.off{opacity:0;pointer-events:none}#start div{max-width:500px}#start h2{font:400 clamp(64px,10vw,150px)/.86 "Impact","Haettenschweiler",sans-serif;color:#c8180e;margin-bottom:22px}
+#start p{font-size:16px;color:#c9bca6;margin-bottom:12px;max-width:44ch}#start small{color:#8f816c;font-size:13px;display:block;margin:16px 0 0;line-height:1.7}
+#go{font:600 18px "Bahnschrift",sans-serif;background:#b3170f;color:#fff2e2;border:0;padding:14px 30px;cursor:pointer;margin-top:8px}#go:hover{background:#d92617}#go:disabled{background:#3a2a22;color:#a9987e;cursor:wait}
+@media (max-height:560px){#act{display:none}#stats{display:none}}
+@media (prefers-reduced-motion:reduce){#call.on{animation-duration:1.5s;animation-name:fade}@keyframes fade{10%,70%{opacity:1}}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas><canvas id="lens"></canvas>
+<div class="hud" id="tl"><h1><span>SPECIMEN 13</span><span id="state">ALIVE</span></h1><canvas id="ecg" width="500" height="108"></canvas>
+<div class="lb"><span>Blood</span><span id="bl">5.5 L</span></div><div class="bar"><i id="bb"></i></div><div class="lb"><span>Pain</span></div><div class="bar p"><i id="pb"></i></div></div>
+<div class="hud" id="tr"><div id="score">0</div><div id="combo"></div><div id="stats"></div></div>
+<div class="hud" id="call"></div><div class="hud" id="dead"></div>
+<div class="hud" id="act"></div>
+<div class="hud" id="bar"><div id="wn"></div><div id="wt"></div><div id="tabs"></div><div id="ws"></div></div>
+<div id="start"><div><h2>THE MEAT LOCKER</h2><p>Specimen 13 was grown in a vat, has no soul, and can be regrown as often as you like. Every layer of it comes apart.</p><p>You have forty-one ways to do it.</p><button id="go" disabled>Growing specimen…</button><small>Left mouse: use tool · Right-drag: orbit · Wheel: zoom · W/S: raise or lower view<br>Tab: next category · 1–9, Q/E: switch tool · R: regrow · C: chains · Space: slow motion<br>Contains extreme cartoon-physics gore. All of it fictional.</small></div></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
