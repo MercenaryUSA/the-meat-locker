@@ -3,6 +3,7 @@ import { VoxBody, V, BONES, NB, JAW, JAW_HINGE, ADJ, JOINTS, MAT, NM, ragged } f
 import { World, Body, Rope } from './physics.js';
 import { ORGANS, OrganMethods } from './organs.js';
 import { fleshMaterial } from './flesh.js';
+import { Paint } from './paint.js';
 
 const V3 = THREE.Vector3, rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 const a1 = new V3(), a2 = new V3(), a3 = new V3(), a4 = new V3(), m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4(), q1 = new THREE.Quaternion(), ONE = new V3(1, 1, 1);
@@ -59,7 +60,7 @@ class Piece {
 
 export class Character {
   constructor(G) {
-    this.G = G; this.vox = new VoxBody(); this.world = new World(); this.mat = fleshMaterial(); this.root = new THREE.Group(); G.scene.add(this.root);
+    this.G = G; this.vox = new VoxBody(); this.world = new World(); this.mat = fleshMaterial(); G.paint = new Paint(G.renderer, this.mat.userData.u); this.root = new THREE.Group(); G.scene.add(this.root);
     this.pieces = new Map(); this.em = []; this.runners = []; this.att = []; this.acid = []; this.guts = []; this.fires = []; this.jaw = 0; this.matTotal = new Array(NM).fill(0);
     this.world.onImpact = (b, p, v) => { if (b.mass > 1) G.audio.thud(Math.min(1, v / 7)); if (v > 2.5) { G.fx.spray(p, a1.set(0, 1, 0), 4, 1.5); if (b.piece && v > 4) this.vox.paint(b.toRest(p, a2), .06, 'bruise', 70); } };
     this.makeParts(); this.reset();
@@ -68,7 +69,7 @@ export class Character {
   setMature(on) { this.setBody(this.vox.sex, on); }
   setBody(sex, on) { this.vox = new VoxBody(on, sex); const u = this.mat.userData.u; u.uMature.value = on ? 1 : 0; u.uFemale.value = sex === 'f' ? 1 : 0; this.G.audio.pitch = sex === 'f' ? 1.72 : 1; this.teethScale = sex === 'f' ? .9 : 1; this.matTotal = new Array(NM).fill(0); this.reset(); }
   makeParts() {
-    const skin = new THREE.MeshPhysicalMaterial({ color: 0x8d5946, roughness: .5, sheen: .4, sheenColor: new THREE.Color(.5, .12, .07) }); this.lidMat = skin;
+    const skin = new THREE.MeshPhysicalMaterial({ color: 0x8d5946, roughness: .5, sheen: .4, sheenColor: new THREE.Color(.5, .12, .07) }); this.lidMat = skin; this.lidMats = [skin, skin.clone()];
     const eyeM = new THREE.MeshPhysicalMaterial({ color: 0xe9e0d2, roughness: .12, clearcoat: 1, clearcoatRoughness: .03 });
     eyeM.onBeforeCompile = (s) => {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=normalize(position);');
@@ -95,7 +96,7 @@ export class Character {
     this.gutMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float gg=sin(vUv2.x*170.)*.5+.5; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.02,.02),.15+.35*gg*abs(sin(vUv2.x*37.+vUv2.y*6.)));').replace('#include <common>', '#include <common>\nvarying vec2 vUv2;'); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUv2=uv;'); };
   }
   reset() {
-    this.G.voice?.reset(); this.G.combos?.reset(); this.G.src = null;
+    this.G.voice?.reset(); this.G.combos?.reset(); this.G.paint.clear(); this.G.src = null;
     for (const p of this.pieces.values()) this.dropMeshes(p);
     for (const a of this.att) if (a.obj) this.root.remove(a.obj);
     for (const g of this.guts) { this.root.remove(g.mesh); g.mesh.geometry.dispose(); }
@@ -108,7 +109,7 @@ export class Character {
     for (const b of p.bodies) b.p.y += .2;
     for (const s of [1, -1]) {
       const g = new THREE.Group(), e = new THREE.Mesh(this.eyeGeo, this.eyeMat); g.add(e);
-      const up = new THREE.Mesh(this.lidGeo, this.lidMat), lo = new THREE.Mesh(this.lidGeo, this.lidMat); lo.rotation.x = Math.PI; g.add(up, lo); g.userData = { e, up, lo };
+      const lm = this.lidMats[s > 0 ? 0 : 1], up = new THREE.Mesh(this.lidGeo, lm), lo = new THREE.Mesh(this.lidGeo, lm); lo.rotation.x = Math.PI; g.add(up, lo); g.userData = { e, up, lo };
       const rest = new V3(s * .033, 1.6745, .0695); this.attach({ obj: g, rest, r: .022, restM: new THREE.Matrix4().makeTranslation(rest.x, rest.y, rest.z), eye: s, bone: 4, lost: (a, w2) => { this.G.fx.eyeball(w2); this.G.fx.spray(w2, a1.set(0, .4, 1), 14, 2); } });
     }
     for (const [g, jaw] of [[this.teethU, 0], [this.teethL, 1], [this.tongue, 1]]) this.attach({ obj: g.clone(), rest: new V3(0, jaw ? 1.6 : 1.632, .066), r: .02, restM: new THREE.Matrix4(), jaw, bone: 4, lost: (a, w2) => g === this.tongue ? this.G.fx.gib(w2, new V3(0, .6, .8), new V3(.013, .006, .022), [.45, .12, .12]) : this.G.fx.teeth(w2) });
@@ -388,7 +389,7 @@ export class Character {
     } else { this.pain = Math.max(0, this.pain - dt * .5); this.conscious = 0; }
     this.flinch = Math.max(0, this.flinch - dt * 1.6); this.shock = Math.max(0, this.shock - dt * 1.5); this.mouth = Math.max(0, this.mouth - dt * 1.1);
     this.mat.userData.u.uT.value = t; this.mat.userData.u.uPallor.value = THREE.MathUtils.clamp((5.2 - this.blood) / 3, 0, 1); this.mat.userData.u.uShock.value = this.shock * (.5 + .5 * Math.random());
-    this.lidMat.color.setHex(0x8d5946).lerp(a5.setHex(0x8d8884), this.mat.userData.u.uPallor.value * .7);
+    this.lidMat.color.setHex(0x8d5946).lerp(a5.setHex(0x8d8884), this.mat.userData.u.uPallor.value * .7); this.lidMats[1].color.copy(this.lidMat.color); if (!G.paint.empty) for (const [i, m] of this.lidMats.entries()) for (const y of [1.692, 1.654]) { const c = G.paint.sample(a1.set(i ? -.033 : .033, y, .083)); if (c) { m.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace).multiplyScalar(.5); break; } }
     const jt = this.alive ? .03 + .03 * Math.sin(t * 2.3) + this.mouth * .42 + this.shock * .2 * Math.random() : .24; this.jaw += (jt - this.jaw) * Math.min(1, dt * 14);
     for (const p of this.pieces.values()) for (const j of p.joints) {
       const live = this.alive && p === hp, k = this.conscious; const tw = !live && this.shock > 0 ? this.shock : 0;

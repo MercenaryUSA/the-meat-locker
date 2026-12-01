@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PAINT_GLSL, paintUniforms } from './paint.js';
 
 export const NOISE = /* glsl */`
 float h31(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
@@ -12,15 +13,15 @@ vec3 bumpN(vec3 sp,vec3 sn,float h,float fd){vec3 sx=dFdx(sp),sy=dFdy(sp);vec3 r
 
 export function fleshMaterial() {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, metalness: 0, clearcoat: 1, clearcoatRoughness: .16, sheen: .15, sheenColor: new THREE.Color(.5, .12, .07), sheenRoughness: .5, specularIntensity: .6 });
-  m.userData.u = { uT: { value: 0 }, uPallor: { value: 0 }, uShock: { value: 0 }, uMature: { value: 0 }, uFemale: { value: 0 } };
+  m.userData.u = { uT: { value: 0 }, uPallor: { value: 0 }, uShock: { value: 0 }, uMature: { value: 0 }, uFemale: { value: 0 }, ...paintUniforms() };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, m.userData.u);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; attribute vec2 aOrg; varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest;`)
+attribute vec2 aData; attribute vec4 aPaint; attribute vec3 aInner; attribute vec2 aOrg; varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest,vRN;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vData=aData; vPaint=aPaint; vInner=aInner; vRest=position; vOrg=aOrg.x; vRot=aOrg.y;`);
+vData=aData; vPaint=aPaint; vInner=aInner; vRest=position; vOrg=aOrg.x; vRot=aOrg.y; vRN=normal;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest; uniform float uT,uPallor,uShock,uMature,uFemale; ${NOISE}
+varying float vOrg,vRot; varying vec2 vData; varying vec4 vPaint; varying vec3 vInner,vRest,vRN; uniform float uT,uPallor,uShock,uMature,uFemale; ${NOISE}${PAINT_GLSL}
 float gH,gWet,gRough,gEmb,gHair=0.,gHairM=0.; vec3 gSSS;
 float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,w)/dot(v,v),0.,1.));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -115,6 +116,8 @@ float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,
   col=mix(s,c2,cut); orgH+=cut*n2*.0016; inS=1.; cloth=0.; bone=0.;
   col=mix(vec3(dot(col,vec3(.36)))*vec3(1.,.96,.94),col,1.-uPallor*.35);
  }
+ // body paint; on swollen skin it is looked up where the skin used to be
+ vec4 pnt=paintAt(p+(isO>.5?vec3(0.):normalize(vRN)*min(0.,vData.x+.001))); float pm=smoothstep(.12,.8,pnt.a); vec3 pc=pow(pnt.rgb,vec3(2.2))*.4; col=mix(col,pc*(.94+.06*n2)*(.97+.03*pore),pm*.97);
  // blood film
  float b=vPaint.x+(n-.5)*.35+(n2-.5)*.18; float bm=smoothstep(.2,.36,b)*step(.01,vPaint.x);
  vec3 bc=mix(vec3(.30,.012,.010),vec3(.085,.0,.002),smoothstep(.35,.95,b));
@@ -128,9 +131,10 @@ float capD(vec3 p,vec3 a,vec3 b){vec3 v=b-a,w=p-a;return length(w-v*clamp(dot(v,
  float fm=smoothstep(.12,.6,vPaint.w+(n-.5)*.3)*step(.01,vPaint.w); col=mix(col,mix(vec3(.07,.15,.24),vec3(.2,.32,.42),smoothstep(.4,.62,n+n2*.3)),fm*.82);
  gWet=max(bm*(1.-.4*cloth),inS*.85)*(1.-cm*.75);
  float hm=gHairM*(1.-inS); gRough=mix(mix(mix(.56-.1*pore,.42,hm),.92,cloth),.34,inS); gRough=mix(gRough,.24,bm*(1.-.5*cloth)); gRough=mix(gRough,.9,cm); gRough=mix(gRough,.22+.4*n2,fm); gRough=mix(gRough,.4+.4*n2,rm); gWet=mix(gWet,.5*n,rm); gWet=max(gWet,fm*.8);
+ gRough=mix(gRough,.5,pm*(1.-bm)*(1.-cm)*(1.-fm)); gWet=mix(gWet,.12,pm*(1.-bm)*(1.-fm));
  gH=hm*gHair*.0007+pore*.00022*(1.-inS)+n2*.00022*(1.-inS)+(cloth*weave*.0005+cloth*.004*big)*(1.-inS)+inS*(fib*.0028*inM*(1.-bone)+n2*.0018+n*.003)+bm*.0012+rm*(n2*.0022+n*.003)+fm*n*.003+cm*(n*.004-crack*.002)-(vein*-.00008)*(1.-inS);
  if(isO>.5){ gH=orgH+bm*.0008+fm*n*.003+cm*n*.004; gRough=mix(gRough,.27,(1.-cm)*(1.-bm)); gWet=max(gWet,.95*(1.-cm)); }
- gSSS=(1.-hm*.85)*mix(vec3(.5,.10,.05),vec3(.45,.02,.015),inS)*(1.-cloth*(1.-inS))*(1.-cm)*(1.-bone*inS*.8)*(1.-bm*.5);
+ gSSS=(1.-pm*.85)*(1.-hm*.85)*mix(vec3(.5,.10,.05),vec3(.45,.02,.015),inS)*(1.-cloth*(1.-inS))*(1.-cm)*(1.-bone*inS*.8)*(1.-bm*.5);
  diffuseColor.rgb=col;
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gRough;')

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BONES, ADJ, ragged } from './voxbody.js';
 import { Aligner, POSE } from './align.js';
 import { EXTRA, CATS } from './weapons2.js';
+import { brushRing } from './weapons5.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 const V3 = THREE.Vector3, rnd = (a, b) => a + Math.random() * (b - a), t1 = new V3(), t2 = new V3(), UP = new V3(0, 1, 0);
 
@@ -131,7 +132,7 @@ export class Weapons {
     ch.damage(h, (x, y, z) => { x -= c.x; y -= c.y; z -= c.z; const t = x * d.x + y * d.y + z * d.z, r = Math.sqrt(Math.max(0, x * x + y * y + z * z - t * t)); return Math.max(Math.abs(t + .022 * ragged(x * .8, y * .8, z * .8)) - .0095, r - R); }, c, R, { owners: [...ADJ[j.bone]], spd: 4, gore: 1.6 }); audio.squish(1); audio.crack(); G.shake(.5);
   }
   update(dt, h, ray) {
-    this.ray = ray; if (this.ghost) this.ghost.visible = false; const { G } = this, w = this.cur, m = this.models[w], cam = G.camera; this.cd -= dt; this.recoil *= Math.exp(-dt * 11); if (!G.down) this.spin *= Math.exp(-dt * 2);
+    this.ray = ray; brushRing(this, h); if (this.ghost) this.ghost.visible = false; const { G } = this, w = this.cur, m = this.models[w], cam = G.camera; this.cd -= dt; this.recoil *= Math.exp(-dt * 11); if (!G.down) this.spin *= Math.exp(-dt * 2);
     if (this.pend && (this.pend.t -= dt) <= 0) this.impact();
     if (G.down && !G.paused) this.hold(h, ray, dt); this.swing = Math.max(0, this.swing - dt * (w === 'sledge' || EXTRA[w]?.swing === 2 ? 2.1 : 3.1));
     if (w === 'chainsaw' && !G.down) G.audio.loop('saw', true, -.45);
