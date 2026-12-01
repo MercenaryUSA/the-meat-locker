@@ -49,7 +49,7 @@ const CD = { knife: 0, cleaver: .34, sledge: .55, pistol: .3, shotgun: .75, mini
 for (const [id, e] of Object.entries(EXTRA)) { if (e.gun) { GUN[id] = 1; MUZ[id] = e.muz; } if (e.cd) CD[id] = e.cd; }
 
 // crosshair: base gap in px, and how far recoil opens it
-export const SIGHT = { pistol: [5, 14], shotgun: [17, 18], minigun: [10, 10], nailgun: [6, 8], saw: [9, 10], flamer: [18, 0], acid: [12, 0], laser: [3, 0], tesla: [10, 0], railgun: [4, 22], harpoon: [6, 12], thunder: [24, 20], cryo: [14, 0], magma: [12, 8], boltgun: [5, 12], rocket: [14, 16], loom: [10, 0], throwknife: [7, 0], cluster: [14, 0], skylance: [8, 0], spores: [9, 12] };
+export const SIGHT = { pistol: [5, 14], shotgun: [17, 18], minigun: [10, 10], nailgun: [6, 8], saw: [9, 10], flamer: [18, 0], acid: [12, 0], laser: [3, 0], tesla: [10, 0], railgun: [4, 22], harpoon: [6, 12], thunder: [24, 20], cryo: [14, 0], magma: [12, 8], boltgun: [5, 12], rocket: [14, 16], loom: [10, 0], throwknife: [7, 0], cluster: [14, 0], storm: [12, 10], steam: [14, 0], skylance: [8, 0], spores: [9, 12] };
 
 export class Weapons {
   constructor(G) {
@@ -67,7 +67,7 @@ export class Weapons {
   select(id) { if (this.models[this.cur]) this.models[this.cur].visible = false; this.up(); this.S = {}; this.pend = this.strike = null; this.al.reset(); this.cur = id; this.models[id].visible = true; this.swing = 0; }
   loops(n) { for (const k of ['saw', 'flame', 'laser', 'spray']) if (k !== n) this.G.audio.loop(k, false); }
   add(e) { e.src = this.G.src || this.cur; if (e.m) this.G.scene.add(e.m); this.ents.push(e); return e; }
-  clearEnts() { for (const e of this.ents) if (e.m) this.G.scene.remove(e.m); this.ents = []; this.S = {}; }
+  clearEnts() { for (const e of this.ents) { if (e.m) this.G.scene.remove(e.m); e.stop?.(); } this.ents = []; this.S = {}; }
   up() { const ex = EXTRA[this.cur]; if (this.S.on) { this.S.on = false; if (ex?.up) ex.up(this, this.S); } this.G.ch?.release(); this.last = null; this.lastRay = null; if (this.al) this.al.lk = this.al.gf = null; this.loops(null); this.hookT = 0; }
   axis(h) { const o = h.own; return o <= 4 ? new V3(0, 1, 0) : BONES[o].dir.clone(); }
   frame(h, shift) { return h.f || this.viewFrame(h, shift); }
@@ -151,7 +151,7 @@ export class Weapons {
   }
   updateDiscs(dt) {
     const { G } = this, { ch } = G;
-    for (const e of [...this.ents]) { e.age = (e.age || 0) + dt; G.src = e.src; const r = e.tick(e, dt); G.src = null; if (r === false) { e.dead = 1; if (e.m) G.scene.remove(e.m); } } this.ents = this.ents.filter((e) => !e.dead);
+    for (const e of [...this.ents]) { e.age = (e.age || 0) + dt; G.src = e.src; const r = e.tick(e, dt); G.src = null; if (r === false) { e.dead = 1; e.stop?.(); if (e.m) G.scene.remove(e.m); } } this.ents = this.ents.filter((e) => !e.dead);
     for (const d of this.discs) {
       d.life -= dt; const o = d.p.clone(), L = d.v.length() * dt, dir = d.v.clone().normalize();
       if (!d.stuck) {

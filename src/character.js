@@ -33,7 +33,7 @@ class Piece {
       if (this.org) b.spheres.push({ c: s.c.clone(), r: Math.max(.011, Math.cbrt(s.n) * V * .5) }); else for (let k = 0; k < n; k++) { const t = s.t0 + r + (n > 1 ? len * k / (n - 1) : len / 2); b.spheres.push({ c: s.c.clone().addScaledVector(B.dir, t - tc), r }); }
       const o = old && (old[i] || old[omap[i]]);
       if (o) { o.toWorld(s.c, b.p); b.q.copy(o.q); o.velAt(b.p, b.v); b.w.copy(o.w); b.age = src === this ? o.age : 0; }
-      if (o) b.ghost = o.ghost; bodies[i] = b;
+      if (o) { b.ghost = o.ghost; b.pinned = o.pinned; } bodies[i] = b;
     });
     this.bodies = bodies; this.joints = [];
     for (let i = 0; i < NB; i++) { // nearest present bone

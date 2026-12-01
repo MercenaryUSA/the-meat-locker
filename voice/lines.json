@@ -49,5 +49,15 @@
   "spores": ["[disgusted] Are those fucking MUSHROOMS?!", "[coughing] They're growing in me, you goddamn freak!"],
   "adrenaline": ["[gasping] HOLY SHIT! My heart's gonna fucking explode!", "[angry] Let me die, you sadistic prick!"],
   "loom": ["[breathless] Don't you fix me... you'll just do it again, asshole...", "[groaning] That hurts worse than losing it, you fuck!"],
-  "pump": ["[straining] I'm filling up! Stop! Fucking STOP!", "[panicked] I'm gonna pop! Oh shit, I'm gonna POP!"]
+  "pump": ["[straining] I'm filling up! Stop! Fucking STOP!", "[panicked] I'm gonna pop! Oh shit, I'm gonna POP!"],
+  "magnet": ["[screaming] It's pulling the metal right out of me!", "[panicked] The nails! Oh fuck, the nails are moving!"],
+  "flood": ["[gasping] I can't... I can't fucking breathe!", "[panicked] The water's rising! Shut it off, you bastard!"],
+  "spikes": ["[screaming] They came up through the fucking floor!", "[gasping] I'm a goddamn kebab, you sick prick..."],
+  "crusher": ["[panicked] The walls! The fucking walls are closing in!", "[straining] My ribs... they're cracking, you son of a bitch!"],
+  "turbine": ["[screaming] Not the blades! Keep me away from those fucking blades!", "[straining] Shit, shit, it's sucking me in!"],
+  "storm": ["[convulsing] G-g-goddamn it! Who brings lightning indoors?!", "[groaning] I can taste my own fucking fillings..."],
+  "quake": ["[panicked] The whole damn roof's coming down!", "[groaning] Rocks? You're stoning me, you fucking caveman?"],
+  "gravity": ["[panicked] Why is down over there? Oh fuck, oh FUCK!", "[groaning] Make up your goddamn mind, asshole..."],
+  "steam": ["[screaming] It's boiling me! My skin's coming off, you bastard!", "[crying] I'm not a fucking lobster!"],
+  "pendulum": ["[panicked] It's swinging back! Oh shit, it's swinging back!", "[screaming] You cut me in half with a fucking clock?!"]
 }

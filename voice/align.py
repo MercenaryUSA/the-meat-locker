@@ -7,10 +7,12 @@ L = json.load(open('voice/lines.json', encoding='utf8')); K = list(L); B = [K[:3
 asr = pipeline('automatic-speech-recognition', model='openai/whisper-base.en' if '--en' in sys.argv else 'openai/whisper-base')
 norm = lambda s: re.sub(r'[^a-z ]', '', re.sub(r'\[[^\]]*\]', '', s).lower()).split()
 join = lambda s: ''.join(norm(s))
-out = {}
+out = {} if '--all' in sys.argv else json.load(open('voice/cuts.json'))  # only new recordings unless --all
 for g in 'mf':
     for b, ks in enumerate(B):
-        name = f'{g}{b}'; x, sr = sf.read(f'voice/raw/{name}.mp3'); x = x.mean(1) if x.ndim > 1 else x
+        name = f'{g}{b}'
+        if name in out: continue
+        x, sr = sf.read(f'voice/raw/{name}.mp3'); x = x.mean(1) if x.ndim > 1 else x
         hop = sr // 100; n = len(x) // hop; e = np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(1)); th = max(.004, e.max() * .022); on = e > th
         segs, i = [], 0
         while i < n:

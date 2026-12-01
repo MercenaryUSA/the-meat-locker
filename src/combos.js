@@ -3,18 +3,19 @@
 import * as THREE from 'three';
 import { BONES, ADJ } from './voxbody.js';
 import { surfacePoint, sprout } from './weapons3.js';
+import { ENV_COMBOS, ENV_GROUPS, ENV_WAIT, EnvCombos } from './combos2.js';
 const V3 = THREE.Vector3, rnd = (a, b) => a + Math.random() * (b - a), UP = new V3(0, 1, 0);
 const rv = (k) => new V3(rnd(-k, k), rnd(-k, k), rnd(-k, k)), set = (s) => new Set(s.split(' '));
-const BLUNT = set('fists bat sledge anvil'), HEAVY = set('bat sledge anvil'), BLADE = set('knife cleaver axe katana throwknife garrote chainsaw saw'), FIRE = set('flamer magma skylance'), SHARP = set('knife cleaver axe katana throwknife garrote chainsaw saw drill nailgun pistol shotgun minigun railgun harpoon boltgun trap hook bat'), BOMB = set('dynamite boltgun rocket cluster'), BUGS = set('beetles leeches hornets'), TEETH = set('grinder chainsaw drill'), LODGED = set('nailgun throwknife boltgun harpoon'), NAILS = set('nailgun throwknife');
-const COLD = new Set([...HEAVY, ...FIRE, ...TEETH, 'tesla']), BOMBS = [...BOMB], BURN = [...FIRE];
+const BLUNT = set('fists bat sledge anvil'), HEAVY = set('bat sledge anvil'), BLADE = set('knife cleaver axe katana throwknife garrote chainsaw saw pendulum'), FIRE = set('flamer magma skylance'), SHARP = set('knife cleaver axe katana throwknife garrote chainsaw saw drill nailgun pistol shotgun minigun railgun harpoon boltgun trap hook bat pendulum spikes turbine'), BOMB = set('dynamite boltgun rocket cluster'), BUGS = set('beetles leeches hornets'), TEETH = set('grinder chainsaw drill'), LODGED = set('nailgun throwknife boltgun harpoon'), NAILS = set('nailgun throwknife');
+const COLD = new Set([...HEAVY, ...FIRE, ...TEETH, 'tesla', 'storm', 'steam', 'crusher', 'quake']), BOMBS = [...BOMB], BURN = [...FIRE];
 
-export const GROUPS = ['Ice', 'Fire', 'Acid and current', 'Metal and machines', 'Living things', 'Flesh and blood'];
+export const GROUPS = ['Ice', 'Fire', 'Acid and current', 'Metal and machines', 'Living things', 'Flesh and blood', ...ENV_GROUPS];
 // group, id, name, set-up weapons, set-up words, finishing weapons, finishing words, what happens
 export const COMBOS = [
   [0, 'shatter', 'Shatter', ['cryo'], 'Frozen flesh', ['sledge', 'bat', 'anvil'], 'Any heavy blunt weapon', 'The frozen part breaks up into chunks of ice.'],
-  [0, 'thermal', 'Thermal Shock', ['cryo'], 'Frozen flesh', BURN, 'Anything that burns', 'Skin splits open and the bone underneath cracks.'],
+  [0, 'thermal', 'Thermal Shock', ['cryo'], 'Frozen flesh', [...BURN, 'steam'], 'Fire or steam', 'Skin splits open and the bone underneath cracks.'],
   [0, 'resonance', 'Resonance', ['cryo'], 'Frozen flesh', ['thunder'], 'Thunder Cannon', 'The sound finds every frozen part and shatters them all.'],
-  [0, 'supercon', 'Superconductor', ['cryo'], 'Frozen flesh', ['tesla'], 'Arc Coil', 'Current leaps across the ice and bursts it wherever it lands.'],
+  [0, 'supercon', 'Superconductor', ['cryo'], 'Frozen flesh', ['tesla', 'storm'], 'Arc Coil or Thunderstorm', 'Current leaps across the ice and bursts it wherever it lands.'],
   [0, 'snow', 'Snow Cone', ['cryo'], 'Frozen flesh', ['grinder', 'chainsaw', 'drill'], 'Grinder, Chainsaw or Drill', 'Red snow. A lot of red snow.'],
   [1, 'quench', 'Quench', ['flamer'], 'Burning flesh', ['cryo'], 'Cryo Cannon', 'The fire goes out in a burst of steam and the cooked skin comes off with it.'],
   [1, 'stone', 'Cooled Off', ['magma'], 'Molten pools', ['cryo'], 'Cryo Cannon', 'The magma sets inside the wound and grows spikes of black rock.'],
@@ -27,8 +28,8 @@ export const COMBOS = [
   [2, 'brittle', 'Brittle', ['acid'], 'Acid-soaked flesh', ['fists', 'bat', 'sledge', 'anvil'], 'Any blunt weapon', 'The softened bone gives way and the limb snaps.'],
   [2, 'butter', 'Butter', ['acid'], 'Acid-soaked flesh', ['knife', 'cleaver', 'axe', 'katana'], 'Any blade', 'The blade sinks straight through.'],
   [2, 'rain', 'Acid Rain', ['acid'], 'Acid-soaked flesh', BOMBS, 'Explosives', 'The blast throws acid over the rest of the body.'],
-  [2, 'conductor', 'Conductor', ['cleaver', 'chainsaw'], 'Five or more bleeding wounds', ['tesla'], 'Arc Coil', 'Current jumps from wound to wound through the blood.'],
-  [2, 'rod', 'Lightning Rod', ['nailgun', 'throwknife', 'boltgun'], 'Two or more pieces of metal', ['tesla'], 'Arc Coil', 'The bolt strikes every piece of metal in the body.'],
+  [2, 'conductor', 'Conductor', ['cleaver', 'chainsaw'], 'Five or more bleeding wounds', ['tesla', 'storm'], 'Arc Coil or Thunderstorm', 'Current jumps from wound to wound through the blood.'],
+  [2, 'rod', 'Lightning Rod', ['nailgun', 'throwknife', 'boltgun'], 'Two or more pieces of metal', ['tesla', 'storm'], 'Arc Coil or Thunderstorm', 'The bolt strikes every piece of metal in the body.'],
   [3, 'driven', 'Driven Home', ['nailgun', 'throwknife'], 'Metal left inside', ['sledge', 'bat', 'anvil'], 'Any heavy blunt weapon', 'The metal is hammered in one side and out of the other.'],
   [3, 'shrapnel', 'Shrapnel', ['nailgun', 'throwknife'], 'Two or more pieces of metal', BOMBS, 'Explosives', 'Every nail and knife becomes a bullet.'],
   [3, 'ripout', 'Rip Out', ['nailgun', 'throwknife'], 'Two or more pieces of metal', ['singularity'], 'Singularity', 'All of the metal tears free at once.'],
@@ -43,9 +44,10 @@ export const COMBOS = [
   [5, 'balloon', 'Blood Balloon', ['hemo'], 'Hemorrhagic Virus', ['pump'], 'Air Pump', 'The pressure forces blood out through every pore.'],
   [5, 'pressure', 'Pressure Spray', ['adrenaline'], 'Adrenaline', ['cleaver', 'pistol', 'katana'], 'Any fresh bleeding wound', 'A racing heart sends the blood across the room.'],
   [5, 'overdose', 'Overdose', ['adrenaline'], 'Adrenaline', ['adrenaline'], 'Two more doses, quickly', 'The heart beats its way out of the chest.'],
+  ...ENV_COMBOS,
 ].map(([group, id, name, icons, a, icons2, b, text]) => ({ group, id, name, icons, a, icons2, b, text }));
 const BY = Object.fromEntries(COMBOS.map((c) => [c.id, c]));
-const WAIT = { grease: 5, noose: 5, swarm: 6, frenzy: 6, overgrowth: 6, balloon: 4, redhot: 5, conductor: 2.5, rod: 2.2, pressure: 1.6, snow: 2, supercon: 1.6, dust: 2.5, quarter: 6, tug: 3, nova: 4 };
+const WAIT = { grease: 5, noose: 5, swarm: 6, frenzy: 6, overgrowth: 6, balloon: 4, redhot: 5, conductor: 2.5, rod: 2.2, pressure: 1.6, snow: 2, supercon: 1.6, dust: 2.5, quarter: 6, tug: 3, nova: 4, ...ENV_WAIT };
 const LIFE = { acid: 14, slime: 16, air: 30, tumor: 45, rot: 40 };
 const side = (b) => (b < 8 ? 0 : b < 11 ? 1 : b < 14 ? 2 : 3);
 let hotM, rockM;
@@ -97,10 +99,12 @@ export class Combos {
     if (LIFE[w] && w !== 'tumor') this.mark(w, p);
     // find() says whether the set-up is there, and hands it to the reaction
     const is = (id, find, f) => { if (this.next[id] > G.time) return false; const r = find(); if (!r) return false; this.fire(id, () => f(r)); return true; }, yes = () => true;
-    if (COLD.has(w) && (o.cold ?? this.cold(rest))) {
+    const cold = COLD.has(w) && (o.cold ?? this.cold(rest)), zaps = w === 'tesla' || w === 'storm';
+    if (this.envHit(h, p, w, o, is, cold)) return;
+    if (cold) {
       if (HEAVY.has(w) && is('shatter', yes, () => this.shatter(p))) return;
-      if (burns && is('thermal', yes, () => this.thermal(p))) return;
-      if (w === 'tesla' && is('supercon', yes, () => this.supercon(h.piece))) return;
+      if ((burns || w === 'steam') && is('thermal', yes, () => this.thermal(p))) return;
+      if (zaps && is('supercon', yes, () => this.supercon(h.piece))) return;
       if (TEETH.has(w) && is('snow', yes, () => this.snow(p))) return;
     }
     if (w === 'cryo') {
@@ -122,7 +126,7 @@ export class Combos {
       if (is('rain', () => this.near('acid', rest, L, .34), () => this.rain(h.piece, p.rest))) return;
       if (is('chain', () => this.near('tumor', rest, L, .4), () => this.chain(p.rest))) return;
     }
-    if (w === 'tesla') {
+    if (zaps) {
       if (is('rod', () => { const l = this.metal(LODGED); return l.length > 1 && l.slice(0, 16); }, (l) => this.rod(l))) return;
       if (is('conductor', () => { const l = ch.em.filter((e) => e.label === L && e.rate > .2); return l.length > 4 && l; }, (l) => this.conductor(l))) return;
     }
@@ -140,7 +144,7 @@ export class Combos {
   }
   // a weapon that works on flesh without damaging it
   touch(w, piece, rest) { if (piece) this.hit({ piece, rdir: new V3(0, 0, -1) }, rest, { w }); }
-  thunder() { const { ch } = this.G; if (this.busy || this.next.resonance > this.G.time) return; const pts = []; for (const p of ch.pieces.values()) if (!p.org) pts.push(...this.ice(p, 22)); if (pts.length > 1) this.fire('resonance', () => { this.G.audio.tone(1.2, 1900, 3800, .12); this.each(pts.slice(0, 26), .045, (a) => { if (this.iceBall(a, rnd(.034, .05))) this.G.shake(.15); }); }); }
+  thunder() { const { ch } = this.G; if (!this.busy && !(this.next.aftershock > this.G.time) && this.env('quake')) this.fire('aftershock', () => this.aftershock()); if (this.busy || this.next.resonance > this.G.time) return; const pts = []; for (const p of ch.pieces.values()) if (!p.org) pts.push(...this.ice(p, 22)); if (pts.length > 1) this.fire('resonance', () => { this.G.audio.tone(1.2, 1900, 3800, .12); this.each(pts.slice(0, 26), .045, (a) => { if (this.iceBall(a, rnd(.034, .05))) this.G.shake(.15); }); }); }
   dose() { const { G } = this, t = G.time; this.adren = t + 20; this.doses = this.doses.filter((x) => t - x < 8); this.doses.push(t); if (this.doses.length < 3 || !G.ch.alive) return; this.doses = []; if (G.ch.organ('heart')?.org.in) this.fire('overdose', () => this.overdose()); }
   pumped(a, piece) { this.mark('air', a, .12); if (this.busy || this.next.balloon > this.G.time || !this.G.w.ents.some((e) => e.hemo)) return; this.fire('balloon', () => this.balloon(piece.label)); }
 
@@ -165,7 +169,7 @@ export class Combos {
     G.ch.attach({ obj: g, rest: t.rest.clone(), r: .05, label: t.piece.label, restM: new THREE.Matrix4().makeTranslation(t.rest.x, t.rest.y, t.rest.z), lost: () => { } }); for (let i = 0; i < 4; i++) G.fx.gib(t.point.clone(), rv(1.5).setY(1.4), new V3(.007, .006, .01), [.08, .06, .05]); G.fx.smoke(t.point, .18, 0xb8b8b8, .35); G.audio.crack(); G.audio.sizzle(.4); G.ch.hurt(.2);
   }
   redhot(l) {
-    const { G } = this, { ch } = G; hotM ||= new THREE.MeshStandardMaterial({ color: 0x8a2008, roughness: .6, emissive: 0xff3a08, emissiveIntensity: 2.6 }); for (const a of l) a.obj.traverse((o) => { if (o.isMesh) o.material = hotM; });
+    const { G } = this, { ch } = G; hotM ||= new THREE.MeshStandardMaterial({ color: 0x8a2008, roughness: .6, emissive: 0xff3a08, emissiveIntensity: 2.6 }); for (const a of l) { a.hot = 1; a.obj.traverse((o) => { if (o.isMesh) o.material = hotM; }); }
     this.over(3.6, .1, () => { const a = l[Math.random() * l.length | 0]; if (!this.has(a)) return; const t = this.cook({ rest: a.rest.clone().add(rv(.016)), label: a.label }, rnd(.012, .018)); if (!t) return; ch.vox.paint(a.rest, .05, 'burn', 90); G.fx.smoke(t.point, .07, 0x2a221c, .35); G.fx.sparks(t.point, UP, 3, 1.4, [4, 1.2, .2]); G.audio.sizzle(.35); ch.hurt(.06); });
     this.after(3.8, () => { for (const a of l) if (this.has(a)) { const w = a.lastW; this.drop(a); if (w) this.steel(w, rv(.4)); } });
   }
@@ -217,6 +221,7 @@ export class Combos {
     if (due.length) { this.jobs = this.jobs.filter((j) => j.t > 0); this.busy = true; const s = G.src; try { for (const j of due) { G.src = j.src; j.f(); } } finally { this.busy = false; G.src = s; } }
     const D = this.drawn; if (D && t > D.end) this.drawn = null; else if (D) for (const e of G.w.ents) if ((e.bug || e.leech) && e.a) { const q = D.to.find((x) => x.label === e.a.label); if (q) e.a.rest.lerp(q.rest, Math.min(1, dt * .9)); }
     this.acc += dt; if (G.paused || this.acc < .12) return; const step = this.acc; this.acc = 0; this.marks = this.marks.filter((m) => m.end > t);
+    this.envTick(t);
     // metal near a black hole
     const hole = G.w.ents.find((e) => e.hole && e.age > .05); if (hole && !(this.next.ripout > t)) { const l = this.metal(LODGED).filter((a) => a.by !== 'harpoon' && a.lastW?.distanceTo(hole.m.position) < 1.6); if (l.length > 1) this.fire('ripout', () => this.ripout(l, hole)); }
     // all four limbs hooked
@@ -225,3 +230,4 @@ export class Combos {
     const g = (G.w.cur === 'hand' || G.w.cur === 'hook') && ch.grab; if (!g) { this.pull = 0; return; } const w = ch.worldOf(g); this.pull = w && g.spring.target.distanceTo(w) > .07 ? this.pull + step : 0; if (this.pull > .2 && !(this.next.apart > t) && this.near('rot', g.rest, g.label, .16)) { this.pull = 0; this.fire('apart', () => { if (ch.grab === g) { G.w.tear(g); ch.release(); } }); }
   }
 }
+Object.assign(Combos.prototype, EnvCombos);
