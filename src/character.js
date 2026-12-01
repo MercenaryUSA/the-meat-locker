@@ -95,7 +95,7 @@ export class Character {
     this.gutMat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n float gg=sin(vUv2.x*170.)*.5+.5; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.02,.02),.15+.35*gg*abs(sin(vUv2.x*37.+vUv2.y*6.)));').replace('#include <common>', '#include <common>\nvarying vec2 vUv2;'); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vUv2;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvUv2=uv;'); };
   }
   reset() {
-    this.G.voice?.reset(); this.G.src = null;
+    this.G.voice?.reset(); this.G.combos?.reset(); this.G.src = null;
     for (const p of this.pieces.values()) this.dropMeshes(p);
     for (const a of this.att) if (a.obj) this.root.remove(a.obj);
     for (const g of this.guts) { this.root.remove(g.mesh); g.mesh.geometry.dispose(); }
@@ -119,7 +119,7 @@ export class Character {
     if (this.vox.sex === 'f') this.makePonytail();
     this.rewire(); this.processDirty(1e9);
   }
-  attach(a) { a.matrix = null; a.src = this.G.src || (a.tick ? this.G.w?.cur : null); if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
+  attach(a) { a.matrix = null; a.by = this.G.src || this.G.w?.cur; a.src = this.G.src || (a.tick ? this.G.w?.cur : null); if (a.obj) { a.obj.matrixAutoUpdate = false; a.obj.traverse((o) => { if (o.isMesh) o.castShadow = true; }); this.root.add(a.obj); } this.att.push(a); if (a.label === undefined && !a.flesh) { const i = this.vox.nearSolid(a.rest, a.r || .02); if (i >= 0) a.label = this.vox.label[i]; } this.resolve(a); return a; }
   resolve(a) {
     const i = this.vox.nearSolid(a.rest, a.r || .02, 0, !(a.label >= 200)); if (i < 0) { a.label = 0; return false; }
     a.label = this.vox.label[i]; if (a.bone === undefined || a.eye === undefined && a.jaw === undefined) a.bone = this.vox.owner[i]; return this.pieces.has(a.label);
@@ -200,6 +200,7 @@ export class Character {
   // ---------- damage primitives (h needs piece, rest, bone, body, rdir)
   own(h) { return [...new Set(ADJ[h.own ?? h.bone].concat(ADJ[h.bone]))]; }
   damage(h, tool, c, r, o = {}) {
+    const cold = this.G.combos?.cold(c, Math.min(.06, r + .01));
     const st = this.vox.carve(tool, c, r, { label: h.piece.label, owners: o.owners === undefined ? this.own(h) : o.owners, ...o, clip: h.piece.org || o.noOrg ? h.body : null }); h.piece.lost += st.n;
     if (!h.piece.org && o.noOrg && st.n && (h.own ?? h.bone) <= 4) this.opened = this.orgDirty = true;
     if (!h.piece.org && !o.noOrg) { // the same tool also bites into whatever organs lie in its path
@@ -225,7 +226,7 @@ export class Character {
         const br = o.bleed ?? Math.min(1, st.n / 160); this.bleed(h, c, br, Math.min(.05, r));
         if (st.n > 500 && !h.piece.org) for (let k = 0; k < 4; k++) this.bleed(h, a5v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(r * .85).add(c).clone(), Math.max(.6, br), .06);
       }
-      this.hurt(Math.min(.5, st.n / 900 + .02), h);
+      this.G.combos?.hit(h, st.c, { n: st.n, blast: o.blast, cold, cau: o.cauterize }); this.hurt(Math.min(.5, st.n / 900 + .02));
     }
     return st;
   }
@@ -258,13 +259,14 @@ export class Character {
     if (rate <= .01) return; const i = this.vox.nearSolid(rest, Math.max(.03, rad), h.piece.label); if (i < 0) return; const pos = this.vox.posOf(i, new V3());
     const near = this.em.find((e) => e.label === h.piece.label && e.rest.distanceToSquared(pos) < .0007); if (near) { near.rate = Math.min(1.6, near.rate + rate * .5); near.life = Math.max(near.life, 5); return; }
     if (this.em.length > 46) this.em.shift();
-    this.em.push({ rest: pos, r: .025, label: h.piece.label, bone: this.vox.owner[i], dir: this.vox.grad(pos.x, pos.y, pos.z, new V3()), rate: Math.min(1.4, rate), life: 8 + rate * 14, max: 8 + rate * 14, ph: rnd(6), jet: rate > .55 && Math.random() < .6 });
+    this.em.push({ by: this.G.src || this.G.w?.cur, rest: pos, r: .025, label: h.piece.label, bone: this.vox.owner[i], dir: this.vox.grad(pos.x, pos.y, pos.z, new V3()), rate: Math.min(1.4, rate), life: 8 + rate * 14, max: 8 + rate * 14, ph: rnd(6), jet: rate > .55 && Math.random() < .6 });
     for (let k = 0; k < 1 + rate * 3; k++) this.run(pos, h.piece.label, 2 + rnd(5));
   }
   run(rest, label, life) { if (this.runners.length > 90) this.runners.shift(); this.runners.push({ rest: rest.clone().add(a1.set(rnd(-.008, .008), rnd(-.005, .005), rnd(-.008, .008))), r: .02, label, bone: 2, life, sp: rnd(.02, .09), w: rnd(.006, .0105), acc: 0 }); }
   // speak about whatever is doing the hurting; false if no line is playing
   say(w) { const G = this.G, V = G.voice; if (!V || !this.alive || this.conscious < .25 || !this.hasMouth() || (this.oh.trachea ?? 1) < .3) return false; return V.say(w || G.src || G.w?.cur); }
   hurt(a, h) {
+    if (h?.rest) this.G.combos?.hit(h, h.rest);
     if (!this.alive) return; this.pain = Math.min(1, this.pain + a * .8); this.flinch = Math.min(1, this.flinch + a * 2 + .15); this.G.score(a * 60);
     if (this.G.time - this.hurtT > .45 - Math.min(.3, a)) { this.hurtT = this.G.time; this.mouth = Math.min(1, .35 + a * 2 + this.pain * .5); if (this.conscious > .25 && this.hasMouth() && !this.say() && !this.G.voice?.soon) this.G.audio.voice(Math.min(1, a * 1.6 + this.pain * .4)); }
   }
@@ -405,7 +407,7 @@ export class Character {
       const k = Math.min(1, e.life / 4) * e.rate, beat = this.alive || t - this.deathT < 9 ? Math.pow(Math.max(0, Math.sin(t * (6 + this.pain * 4) + e.ph * .2)), 3) : .12, flow = k * (e.jet ? .15 + 1.6 * beat : .3);
       this.blood = Math.max(0, this.blood - flow * dt * .045); G.stats.blood += flow * dt * .045;
       b.toWorld(e.rest, a1); a2.copy(e.dir).applyQuaternion(b.q); b.velAt(a1, a3); a1.addScaledVector(a2, .006);
-      e.acc = (e.acc || 0) + flow * dt * (e.jet ? 260 : 80); while (e.acc > 1) { e.acc--; G.fx.drop(a1, a4.copy(a2).multiplyScalar(e.jet ? (.5 + 1.9 * beat) * k : .2).add(a3).add(a5v.set(rnd(-.18, .18), rnd(-.1, .18), rnd(-.18, .18))), rnd(.0024, e.jet ? .0085 : .006)); }
+      e.acc = (e.acc || 0) + flow * dt * (e.jet ? 260 : 80) * (e.boost ? 1.8 : 1); while (e.acc > 1) { e.acc--; G.fx.drop(a1, a4.copy(a2).multiplyScalar(e.jet ? (.5 + 1.9 * beat) * k * (e.boost || 1) : .2).add(a3).add(a5v.set(rnd(-.18, .18), rnd(-.1, .18), rnd(-.18, .18))), rnd(.0024, e.jet ? .0085 : .006)); }
       if (Math.random() < dt * 3 * k) this.run(e.rest, e.label, 2 + rnd(5));
     }
     this.em = this.em.filter((e) => e.life > 0);

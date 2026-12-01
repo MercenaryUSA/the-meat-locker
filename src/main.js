@@ -12,6 +12,8 @@ import { FX } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Weapons, LIST, CATS, SIGHT } from './weapons.js';
 import { Voice } from './voice.js';
+import { Combos } from './combos.js';
+import { createBook } from './book.js';
 import { ORGANS } from './organs.js';
 import { ROOM } from './physics.js';
 
@@ -42,7 +44,7 @@ void main(){vec2 d=u-.5;float r=dot(d,d);vec2 o=d*r*(.012+.03*hit+.014*slow);vec
 float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.1-.35*slow);c=mix(c,c*c*(3.-2.*c),.35);c*=mix(vec3(.93,.98,1.05),vec3(1.05,1.,.94),smoothstep(0.,.6,l));
 c*=1.-smoothstep(.12,.62,r)*.78;c+=(h(u*1000.+fract(t)*97.)-.5)*.035;c=mix(c,c*vec3(1.1,.75,.7),slow*.5);gl_FragColor=vec4(c,1.);}` }); comp.addPass(grade);
 let pr = Math.min(devicePixelRatio, 1.5), aoOn = true;
-function size() { const w = innerWidth || 800, h = innerHeight || 600; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1 ? 58 : 38; camera.updateProjectionMatrix(); if (G.fx) for (const s of [G.fx.smk, G.fx.fire]) s.mat.uniforms.h.value = h * pr / (2 * Math.tan(camera.fov * Math.PI / 360)); const l = $('lens'); l.width = w / 2; l.height = h / 2; }
+function size() { const w = innerWidth || 800, h = innerHeight || 600; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); camera.aspect = w / h; camera.fov = w / h < 1 ? 58 : 38; camera.updateProjectionMatrix(); if (G.fx && book?.open) requestAnimationFrame(() => comp.render(0)); if (G.fx) for (const s of [G.fx.smk, G.fx.fire]) s.mat.uniforms.h.value = h * pr / (2 * Math.tan(camera.fov * Math.PI / 360)); const l = $('lens'); l.width = w / 2; l.height = h / 2; }
 addEventListener('resize', size);
 
 // ---------- input
@@ -59,12 +61,15 @@ const setVoice = (on, save = true) => { G.voice.on = on; if (!on) G.voice.stop()
 const act = {
   KeyR: ['Regrow specimen', 'R', () => { saveBest(); G.w.up(); G.w.clearEnts(); G.ch.reset(); $('state').textContent = 'ALIVE'; $('dead').classList.remove('on'); G.audio.squish(.5); }],
   KeyC: ['Chains on/off', 'C', () => G.ch.toggleHang()], KeyX: ['Hose down room', 'X', () => { G.splats.clear(); G.fx.clear(); for (const d of G.w.discs) if (d.stuck) d.life = 0; lens.clearRect(0, 0, 4e3, 4e3); G.audio.loop('spray', true); setTimeout(() => G.audio.loop('spray', false), 500); }],
-  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => { if (G.audio.toggle()) G.voice.stop(); }], KeyV: ['Voice lines: on', 'V', () => setVoice(!G.voice.on)], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], Escape: ['Main menu', 'Esc', () => { G.down = false; G.w.up(); G.audio.loop('saw', false); G.paused = true; G.voice.stop(); saveBest(); $('call').classList.remove('on'); $('dead').classList.remove('on'); document.body.classList.add('nohud'); $('start').classList.remove('off'); $('start').inert = false; }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
+  Space: ['Slow motion', 'Space', () => { slowOn = !slowOn; }], KeyM: ['Sound on/off', 'M', () => { if (G.audio.toggle()) G.voice.stop(); }], KeyV: ['Voice lines: on', 'V', () => setVoice(!G.voice.on)], KeyG: ['Graphics: high', 'G', () => { aoOn = !aoOn; ao.enabled = aoOn; pr = aoOn ? Math.min(devicePixelRatio, 1.5) : 1; size(); $('a-KeyG').firstChild.textContent = 'Graphics: ' + (aoOn ? 'high' : 'fast'); }], KeyB: ['Combo book', 'B', () => openBook()], KeyN: ['Mature mode: off', 'N', () => { if (G.ch.vox.mature) setMature(false); else { G.down = false; G.w.up(); $('age').showModal(); } }], Escape: ['Main menu', 'Esc', () => { G.down = false; G.w.up(); G.audio.loop('saw', false); G.paused = true; G.voice.stop(); saveBest(); $('call').classList.remove('on'); $('dead').classList.remove('on'); document.body.classList.add('nohud'); $('start').classList.remove('off'); $('start').inert = false; }], KeyH: ['Hide interface', 'H', () => document.body.classList.toggle('nohud')],
 };
-addEventListener('keydown', (e) => { G.shift = e.shiftKey; if (e.code === 'KeyW' || e.code === 'ArrowUp') pan += .06; if (e.code === 'KeyS' || e.code === 'ArrowDown') pan -= .06; if (G.paused || $('age').open || e.repeat || e.ctrlKey || e.metaKey) return; if (act[e.code]) { e.preventDefault(); act[e.code][2](); } if (/^Digit\d$/.test(e.code)) { const c = LIST[sel].cat, k = first(c) + (+e.code[5] + 9) % 10; if (LIST[k]?.cat === c) pick(k); } if (e.code === 'Tab') { e.preventDefault(); goCat(LIST[sel].cat + (e.shiftKey ? -1 : 1)); } if (e.code === 'KeyQ') pick(sel - 1); if (e.code === 'KeyE') pick(sel + 1); });
+addEventListener('keydown', (e) => { G.shift = e.shiftKey; if (book?.open) return; if (e.code === 'KeyW' || e.code === 'ArrowUp') pan += .06; if (e.code === 'KeyS' || e.code === 'ArrowDown') pan -= .06; if (G.paused || $('age').open || book.open || e.repeat || e.ctrlKey || e.metaKey) return; if (act[e.code]) { e.preventDefault(); act[e.code][2](); } if (/^Digit\d$/.test(e.code)) { const c = LIST[sel].cat, k = first(c) + (+e.code[5] + 9) % 10; if (LIST[k]?.cat === c) pick(k); } if (e.code === 'Tab') { e.preventDefault(); goCat(LIST[sel].cat + (e.shiftKey ? -1 : 1)); } if (e.code === 'KeyQ') pick(sel - 1); if (e.code === 'KeyE') pick(sel + 1); });
 addEventListener('keyup', (e) => { G.shift = e.shiftKey; });
 function setMature(on) { saveBest(); G.w.up(); G.w.clearEnts(); G.ch.setMature(on); G.onAlive(); $('a-KeyN').firstChild.textContent = 'Mature mode: ' + (on ? 'on' : 'off'); }
 $('age').addEventListener('close', () => { if ($('age').returnValue === 'on') setMature(true); $('age').returnValue = ''; });
+// the room freezes while the book is open
+let book = null; const openBook = () => { if (book.open) return; G.down = false; orb = 0; G.w.up(); G.audio.loop('saw', false); G.voice.stop(); saveBest(); book.show(); };
+addEventListener('keydown', (e) => { if (e.code === 'KeyB' && book?.open && !e.repeat) { e.stopImmediatePropagation(); book.close(); } }, true);
 function saveBest() { best = Math.max(best, Math.floor(sc)); try { localStorage.meatBest = best; } catch { } } addEventListener('pagehide', saveBest);
 
 // ---------- blood on the lens
@@ -90,7 +95,7 @@ function hud(dt) {
 // ---------- loop
 const tgt = new V3(0, 1.42, 0), tmp = new V3(), clock = { t: performance.now() }; let fpsA = 16, slowN = 0;
 function frame(now) {
-  requestAnimationFrame(frame); tick(Math.min(.05, Math.max(.001, (now - clock.t) / 1000))); clock.t = now;
+  requestAnimationFrame(frame); if (book.open) { clock.t = now; return; } tick(Math.min(.05, Math.max(.001, (now - clock.t) / 1000))); clock.t = now;
 }
 function tick(real) {
   slow = Math.max(0, slow - real); const k = (slowOn ? .2 : 1) * (slow > 0 ? .3 : 1); G.ts = (G.ts ?? 1) + (k - (G.ts ?? 1)) * Math.min(1, real * 10); const dt = Math.min(.033, real * G.ts); G.time += dt;
@@ -99,7 +104,7 @@ function tick(real) {
   camera.position.x = THREE.MathUtils.clamp(camera.position.x, ROOM.x0 + .15, ROOM.x1 - .15); camera.position.z = THREE.MathUtils.clamp(camera.position.z, ROOM.z0 + .15, ROOM.z1 - .15); camera.position.y = THREE.MathUtils.clamp(camera.position.y, .12, ROOM.y1 - .25); camera.lookAt(tgt); camera.rotateZ((Math.random() - .5) * shk * .012); camera.rotateX((Math.random() - .5) * shk * .02); camera.rotateY((Math.random() - .5) * shk * .02); camera.updateMatrixWorld();
   ray.setFromCamera(ptr, camera); const h = G.paused ? null : G.ch.pick(ray.ray.origin, ray.ray.direction); if (h) { G.cursor.copy(h.point); lastD = h.t; } else G.cursor.copy(ray.ray.origin).addScaledVector(ray.ray.direction, lastD);
   sight(h, real);
-  if (pressQ && !G.paused) { pressQ = false; G.w.press(h, ray.ray); } G.w.update(dt, h, ray.ray); G.w.updateDiscs(dt); G.prevRay.copy(ray.ray); for (const f of G.q.splice(0)) f();
+  if (pressQ && !G.paused) { pressQ = false; G.w.press(h, ray.ray); } G.w.update(dt, h, ray.ray); G.w.updateDiscs(dt); G.prevRay.copy(ray.ray); for (const f of G.q.splice(0)) f(); G.combos.update(dt);
   G.voice.update(G.ch); G.ch.update(dt, G.time); G.fx.update(dt); G.splats.update(dt); G.room.update(real, G.time, G.paused ? camera.position : G.cursor); hud(real);
   comboT -= real; if (comboT < 0) comboN = Math.max(1, comboN - real * 4); lensT += real; if (lensT > .12) { lensT = 0; lens.globalCompositeOperation = 'destination-out'; lens.fillStyle = 'rgba(0,0,0,.035)'; lens.fillRect(0, 0, 4e3, 4e3); lens.globalCompositeOperation = 'source-over'; }
   grade.uniforms.t.value = G.time % 10; grade.uniforms.hit.value = shk; grade.uniforms.slow.value = 1 - G.ts; comp.render(real);
@@ -109,11 +114,11 @@ function tick(real) {
 let now2 = 0, lastD = 3.5;
 async function boot() {
   await new Promise((r) => setTimeout(r, 60)); G.stats = { limbs: 0, bones: 0, blood: 0 };
-  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = createStage(scene, G.splats); hidden = G.room.hide; let sex = 'm'; try { sex = localStorage.meatSex === 'f' ? 'f' : 'm'; } catch { } let envId = ENVS[0].id; try { envId = localStorage.meatEnv || envId; } catch { } G.room.set(envId); G.voice = new Voice(G); G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs(); if (sex === 'f') G.ch.setBody('f', false);
+  G.splats = new Splats(renderer); G.fx = new FX(scene, G.splats); G.fx.camera = camera; G.fx.onLens = onLens; G.room = createStage(scene, G.splats); hidden = G.room.hide; let sex = 'm'; try { sex = localStorage.meatSex === 'f' ? 'f' : 'm'; } catch { } let envId = ENVS[0].id; try { envId = localStorage.meatEnv || envId; } catch { } G.room.set(envId); G.voice = new Voice(G); G.combos = new Combos(G); G.ch = new Character(G); G.w = new Weapons(G); G.w.thumbs(); book = createBook(G.combos); if (sex === 'f') G.ch.setBody('f', false);
   LIST.forEach((w, i) => { const b = document.createElement('button'); b.innerHTML = `<img src="${w.icon}" alt=""><span>${(i - first(w.cat) + 1) % 10}</span>`; b.title = w.name; b.setAttribute('aria-label', w.name); b.onclick = () => { pick(i); b.blur(); }; btns.push(b); $('ws').append(b); });
   CATS.forEach(([n], c) => { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { goCat(c); b.blur(); }; $('tabs').append(b); });
   for (const [code, [n, kk, f]] of Object.entries(act)) { const b = document.createElement('button'); b.id = 'a-' + code; b.append(n, Object.assign(document.createElement('b'), { textContent: kk })); b.onclick = () => { f(); b.blur(); }; $('act').append(b); }
-  size(); pick(LIST.findIndex((w) => w.id === 'cleaver')); G.ready = true; document.body.classList.add('nohud'); const go = $('go'); go.disabled = false;
+  size(); pick(LIST.findIndex((w) => w.id === 'cleaver')); G.ready = true; document.body.classList.add('nohud'); const go = $('go'); go.disabled = false; $('bookgo').disabled = false; $('bookgo').onclick = openBook;
   for (const [id, n, t] of [['m', 'Male', 'Specimen 13'], ['f', 'Female', 'Specimen 14']]) { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'sex', value: id, checked: id === G.ch.vox.sex }); b.append(r, Object.assign(document.createElement('b'), { textContent: n }), Object.assign(document.createElement('span'), { textContent: t })); $('sexes').append(b); }
   const named = () => { $('spec').textContent = G.ch.vox.sex === 'f' ? 'SPECIMEN 14' : 'SPECIMEN 13'; };
   for (const [id, n, t] of [['on', 'On', 'Speaks and swears'], ['off', 'Off', 'Pain sounds only']]) { const b = document.createElement('label'), r = Object.assign(document.createElement('input'), { type: 'radio', name: 'voice', value: id }); b.append(r, Object.assign(document.createElement('b'), { textContent: n }), Object.assign(document.createElement('span'), { textContent: t })); $('voices').append(b); }
